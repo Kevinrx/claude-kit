@@ -15,7 +15,7 @@
     },
     {
       "name": "kit-mods",
-      "description": "Mods for the kit (Claude Code 2.1.287+): a band above the prompt with session/weekly limits, the active plan and running subagents; enforces the delegation rules; previews what a risky command would destroy.",
+      "description": "Mods for the kit (Claude Code 2.1.287+): a Savvy Progress-style band with the context window and session/weekly limits; Blast Radius, which holds a destructive command until you press Proceed or Cancel; Replay Theater (/replay), which steps through the last turn's edits.",
       "source": "./plugins/kit-mods",
       "category": "development",
       "tags": ["mods", "workflow", "usage"]

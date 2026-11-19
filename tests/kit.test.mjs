@@ -97,7 +97,7 @@ test('README and global CLAUDE.md list every command and agent', () => {
 });
 
 test('plugin.json has no version (updates follow the git commit)', () => {
-  for (const plugin of ['kit', 'kit-mods']) {
+  for (const plugin of readdirSync(join(ROOT, 'plugins'))) {
     const manifest = JSON.parse(read(ROOT, 'plugins', plugin, '.claude-plugin', 'plugin.json'));
     assert.equal(manifest.version, undefined, `${plugin}: plugin.json must not set a version`);
   }
@@ -133,6 +133,13 @@ test('setup installs the third-party mods from their marketplaces and enables yo
   assert.ok(setup.includes("claude('plugin', 'marketplace', 'add', marketplace)"), "setup.mjs doesn't add the third-party marketplaces");
   assert.ok(setup.includes(`'cc-plugin-you-should-know@builtin'`), "setup.mjs doesn't enable you-should-know");
   assert.ok(setup.includes("claude('plugin', 'enable', plugin)"), "setup.mjs doesn't enable the built-in mods");
+});
+
+test('README names every mod setup installs', () => {
+  const readme = read(ROOT, 'README.md');
+  for (const mod of ['savvy-progress', 'Skins', 'Filetree', 'Cache Tax', 'Reflect', 'You Should Know', 'Blast Radius', 'Replay Theater']) {
+    assert.ok(readme.includes(mod), `README.md doesn't mention ${mod}`);
+  }
 });
 
 test('global settings pre-approve the modern-web-guidance npx command and never bare npx', () => {
