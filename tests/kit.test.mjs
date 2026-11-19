@@ -119,6 +119,22 @@ test('setup installs modern-web-guidance from its marketplace and the README say
   assert.ok(read(ROOT, 'README.md').includes('modern-web-guidance'), "README.md doesn't mention modern-web-guidance");
 });
 
+test('setup installs the third-party mods from their marketplaces and enables you-should-know', () => {
+  const setup = read(ROOT, 'setup', 'setup.mjs');
+  const mods = [
+    ['hellosverre/claude-skins', 'skins@hellosverre-mods'],
+    ['data-goblin/claude-code-filetree', 'filetree@claude-code-filetree'],
+    ['karanb192/claude-code-mods', 'cache-tax@claude-code-mods'],
+    ['bayramannakov/claude-reflect', 'reflect-mod@claude-reflect-marketplace'],
+  ];
+  for (const [marketplace, plugin] of mods) {
+    assert.ok(setup.includes(`['${marketplace}', '${plugin}']`), `setup.mjs doesn't add ${marketplace} and install ${plugin}`);
+  }
+  assert.ok(setup.includes("claude('plugin', 'marketplace', 'add', marketplace)"), "setup.mjs doesn't add the third-party marketplaces");
+  assert.ok(setup.includes(`'cc-plugin-you-should-know@builtin'`), "setup.mjs doesn't enable you-should-know");
+  assert.ok(setup.includes("claude('plugin', 'enable', plugin)"), "setup.mjs doesn't enable the built-in mods");
+});
+
 test('global settings pre-approve the modern-web-guidance npx command and never bare npx', () => {
   const allow = JSON.parse(read(ROOT, 'global', 'settings.json')).permissions?.allow ?? [];
   assert.ok(allow.includes('Bash(npx -y modern-web-guidance@latest *)'), 'global/settings.json does not allow the modern-web-guidance npx command');
