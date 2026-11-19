@@ -48,7 +48,7 @@ function world(on: On, { rateLimits = [], tokens, files = {}, gitStdout = '', st
   on('process.run', () => ({ value: { exitCode: 0, stdout: gitStdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
 }
 
-test('draws one Savvy-style row per meter on every surface that has the band', async ($, on) => {
+test('draws every meter in one Savvy-style row on every surface that has the band', async ($, on) => {
   world(on, {
     rateLimits: [
       { kind: 'five_hour', percentUsed: 42, resetsAt: '2026-10-02T14:10:00Z' },
@@ -58,36 +58,33 @@ test('draws one Savvy-style row per meter on every surface that has the band', a
   })
   await $.session.start(START)
 
-  // Desktop: one Svg per meter, in order, the crab only on the first row.
+  // Desktop: one Svg for the whole row, the meters in order, the crab at the end.
   const desktop = await $.ui.mount({ plugin: 'kit-mods', surface: 'desktop', ...BAND })
   const rows = await desktop.findAll({ type: 'Svg' })
-  expect(rows.map(row => row.props.alt)).toEqual(['Context 11%, 110k/1M', 'Session 42%, ↻ 2h 10m', 'Weekly 91%'])
-  expect(rows[0]?.props.source).toContain('#8f8cf4')
-  expect(rows[0]?.props.source).toContain('#D97757')
-  expect(rows[1]?.props.source).not.toContain('#D97757')
-  expect(rows[2]?.props.source).toContain('#f85149')
+  expect(rows.map(row => row.props.alt)).toEqual(['Context 11% (110k/1M), Session 42% (↻ 2h 10m), Weekly 91%'])
+  const source = String(rows[0]?.props.source)
+  expect(source).toMatch(/#8f8cf4[\s\S]*#3fb950[\s\S]*#f85149[\s\S]*#D97757/)
   // No plan or agents rows any more.
   expect(await desktop.find({ type: 'Text', text: /Plan|Agents/ })).toBe(undefined)
   await desktop.unmount()
 
-  // Terminal: the same meters as text rows with a █/░ bar.
+  // Terminal: the same meters side by side in one wrapping row, with a █/░ bar each.
   const terminal = await $.ui.mount({ plugin: 'kit-mods', surface: 'terminal', ...BAND })
   expect(await terminal.findAll({ type: 'Svg' })).toEqual([])
-  expect(await terminal.find({ type: 'Text', text: 'Session' })).toBeDefined()
-  expect(await terminal.find({ type: 'Text', text: '91%' })).toBeDefined()
-  expect(await terminal.find({ type: 'Text', text: '↻ 2h 10m' })).toBeDefined()
-  expect(await terminal.find({ type: 'Text', text: '110k/1M' })).toBeDefined()
+  const row = await terminal.find({ type: 'Box', key: 'meters' })
+  expect(row?.props).toEqual(expect.objectContaining({ flexDirection: 'row', flexWrap: 'wrap' }))
+  expect(row?.text).toMatch(/Context.*110k\/1M.*Session.*↻ 2h 10m.*Weekly.*91%/s)
   expect((await terminal.findAll({ type: 'Text', text: /^█*░*$/ })).length).toBe(3)
   await terminal.unmount()
 })
 
-test('draws only the context row, with the crab, when there are no plan limits', async ($, on) => {
+test('draws only the context meter, with the crab, when there are no plan limits', async ($, on) => {
   world(on, { tokens: 50_000 })
   await $.session.start(START)
 
   const ui = await $.ui.mount({ plugin: 'kit-mods', surface: 'desktop', ...BAND })
   const rows = await ui.findAll({ type: 'Svg' })
-  expect(rows.map(row => row.props.alt)).toEqual(['Context 5%, 50k/1M'])
+  expect(rows.map(row => row.props.alt)).toEqual(['Context 5% (50k/1M)'])
   expect(rows[0]?.props.source).toContain('#D97757')
   await ui.unmount()
 })
@@ -117,6 +114,6 @@ test('starts from the limits an earlier session saved when the engine reports no
   await $.session.start(START)
 
   const ui = await $.ui.mount({ plugin: 'kit-mods', surface: 'desktop', ...BAND })
-  expect((await ui.findAll({ type: 'Svg' })).map(row => row.props.alt)).toEqual(['Session 44%, ↻ 3h 0m'])
+  expect((await ui.findAll({ type: 'Svg' })).map(row => row.props.alt)).toEqual(['Session 44% (↻ 3h 0m)'])
   await ui.unmount()
 })

@@ -1,5 +1,5 @@
 // kit-mods: the usage band above the prompt (context window, session and weekly
-// limits), one row per meter in Savvy Progress' style; and Blast Radius, which
+// limits), side by side in one row in Savvy Progress' style; and Blast Radius, which
 // holds a destructive command until you press Proceed or Cancel; and Replay
 // Theater, which steps through the last turn's file edits (/replay).
 // Everything that touches `$` lives in this file: the engine only follows `$`
@@ -11,7 +11,7 @@ import type { Risk } from './blast'
 import { classify, cleanSummary, describeRisk, diffSummary, formatBytes, isUnmeasurable, joinPath, MIGRATION_LISTERS, migrationSummary, pushSummary } from './blast'
 import { CONTEXT_COLOR, limitHex, limitLabel, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from './limits'
 import type { MeterRow } from './meter-svg'
-import { meterBarText, meterRowSvg, ROW_H, titleSlot } from './meter-svg'
+import { meterBarText, meterLineSvg, ROW_H } from './meter-svg'
 import type { ReplayStep } from './replay'
 import { clampIndex, countChanges, diffLines, hintText, MAX_DIFF_LINES, relPath } from './replay'
 
@@ -380,39 +380,33 @@ export const register: Register = on => {
       const { Svg } = ui
       // About 8 CSS px per reported column, as Savvy Progress sizes its row.
       const width = Math.max(220, Math.min(1600, (e.props.bodyColumns || 100) * 8 - 48))
-      const titleW = titleSlot(meters.map(meter => meter.title))
+      const alt = meters
+        .map(meter => `${meter.title} ${Math.round(meter.percent)}%${meter.pill === undefined ? '' : ` (${meter.pill})`}`)
+        .join(', ')
       return (
         <Box flexDirection="column">
           {hint}
-          {meters.map((meter, i) => (
-            <Svg
-              key={meter.title}
-              source={meterRowSvg(meter, width, titleW, i === 0, e.props.isWorking)}
-              alt={`${meter.title} ${Math.round(meter.percent)}%${meter.pill === undefined ? '' : `, ${meter.pill}`}`}
-              width={width}
-              height={ROW_H}
-            />
-          ))}
+          <Svg key="meters" source={meterLineSvg(meters, width, e.props.isWorking)} alt={alt} width={width} height={ROW_H} />
         </Box>
       )
     }
 
-    const cells = e.props.bodyColumns >= 100 ? 24 : 12
-    const titleW = Math.max(...meters.map(meter => meter.title.length)) + 1
+    const cells = e.props.bodyColumns >= 120 ? 10 : 6
     return (
       <Box flexDirection="column" paddingX={1}>
         {hint}
-        {meters.map(meter => (
-          <Box key={meter.title} flexDirection="row" columnGap={1}>
-            <Text color={meter.color}>●</Text>
-            <Box width={titleW} flexShrink={0}>
+        {/* One row that wraps when the band runs out of width; each meter keeps its own width. */}
+        <Box key="meters" flexDirection="row" flexWrap="wrap" columnGap={3}>
+          {meters.map(meter => (
+            <Box key={meter.title} flexDirection="row" columnGap={1} flexShrink={0}>
+              <Text color={meter.color}>●</Text>
               <Text>{meter.title}</Text>
+              <Text color={meter.color}>{meterBarText(meter.percent, cells)}</Text>
+              <Text bold color={meter.color}>{`${Math.round(meter.percent)}%`}</Text>
+              {meter.pill !== undefined && <Text dimColor>{meter.pill}</Text>}
             </Box>
-            <Text color={meter.color}>{meterBarText(meter.percent, cells)}</Text>
-            <Text bold color={meter.color}>{`${Math.round(meter.percent)}%`}</Text>
-            {meter.pill !== undefined && <Text dimColor>{meter.pill}</Text>}
-          </Box>
-        ))}
+          ))}
+        </Box>
       </Box>
     )
   })

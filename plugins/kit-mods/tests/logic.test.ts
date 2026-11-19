@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { classify, cleanSummary, diffSummary, migrationSummary, pushSummary } from '../hooks/blast'
 import { limitHex, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from '../hooks/limits'
-import { meterBarText, meterRowSvg, titleSlot } from '../hooks/meter-svg'
+import { meterBarText, meterLineSvg } from '../hooks/meter-svg'
 
 describe('blast radius', () => {
   test('recognizes the destructive commands guard-commands asks about', () => {
@@ -120,31 +120,35 @@ describe('limits', () => {
   })
 })
 
-describe('meter rows', () => {
-  const row = { title: 'Session', percent: 42, color: '#3fb950', pill: '↻ 2h 10m' }
+describe('meter row', () => {
+  const session = { title: 'Session', percent: 42, color: '#3fb950', pill: '↻ 2h 10m' }
+  const context = { title: 'Context', percent: 11, color: '#8f8cf4', pill: '110k/1M' }
+  const weekly = { title: 'Weekly', percent: 91, color: '#f85149' }
 
-  test('draws the title, the percent, the pill and a dithered fill in the meter color', () => {
-    const svg = meterRowSvg(row, 600, titleSlot(['Context', 'Session', 'Weekly']), true)
-    expect(svg).toMatch(/^<svg [^>]*width="600" height="22"/)
-    expect(svg).toContain('>Session</text>')
+  test('draws every meter side by side: title, percent, pill and a dithered fill in its color', () => {
+    const svg = meterLineSvg([context, session, weekly], 900)
+    expect(svg).toMatch(/^<svg [^>]*width="900" height="22"/)
+    expect(svg.indexOf('>Context</text>')).toBeLessThan(svg.indexOf('>Session</text>'))
+    expect(svg.indexOf('>Session</text>')).toBeLessThan(svg.indexOf('>Weekly</text>'))
     expect(svg).toContain('>42%</text>')
     expect(svg).toContain('>↻ 2h 10m</text>')
     expect(svg).toContain('<g fill="#3fb950"><rect class="t')
     expect(svg).toContain('prefers-reduced-motion')
+    // Each meter clips its own fill, so clip ids never collide.
+    expect(svg.match(/clipPath id="c\d"/g)).toEqual(['clipPath id="c0"', 'clipPath id="c1"', 'clipPath id="c2"'])
   })
 
-  test('clamps the percent, escapes text and leaves out the crab and an empty pill', () => {
-    const svg = meterRowSvg({ title: 'A<b>&', percent: 140, color: '#f85149' }, 400, 40, false)
+  test('clamps the percent, escapes text, and drops a pill the bar has no room for', () => {
+    const svg = meterLineSvg([{ title: 'A<b>&', percent: 140, color: '#f85149' }], 400)
     expect(svg).toContain('>100%</text>')
     expect(svg).toContain('>A&lt;b&gt;&amp;</text>')
-    expect(svg).not.toContain('#D97757')
-    expect(svg).not.toContain('font-size="11"')
-    expect(meterRowSvg({ ...row, percent: Number.NaN }, 400, 40, false)).toContain('>0%</text>')
+    expect(meterLineSvg([{ ...session, percent: Number.NaN }], 400)).toContain('>0%</text>')
+    expect(meterLineSvg([session, context, weekly], 260)).not.toContain('>↻ 2h 10m</text>')
   })
 
-  test('shares one title slot so the bars line up, and the crab walks while working', () => {
-    expect(titleSlot(['Context', 'Weekly'])).toBeGreaterThanOrEqual(titleSlot(['Weekly']))
-    expect(meterRowSvg(row, 600, 60, true, true)).toContain('class="run"')
-    expect(meterRowSvg(row, 600, 60, true, false)).not.toContain('class="run"')
+  test('ends with the crab, which walks while Claude works', () => {
+    expect(meterLineSvg([session], 600)).toContain('#D97757')
+    expect(meterLineSvg([session], 600, true)).toContain('class="run"')
+    expect(meterLineSvg([session], 600, false)).not.toContain('class="run"')
   })
 })

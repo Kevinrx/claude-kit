@@ -1,6 +1,6 @@
-// One band row per meter, drawn in Savvy Progress' style: a dot, the title, a
-// rounded track with a dithered, twinkling pixel fill, a pill at the fill head,
-// the percent, and (first row only) the pixel crab.
+// The usage meters side by side in one band row, drawn in Savvy Progress' style:
+// for each a dot, the title, a rounded track with a dithered, twinkling pixel
+// fill, a pill at the fill head, and the percent; the pixel crab at the end.
 // Adapted from savvy-progress by johnnyvizz (MIT), plugins/savvy-progress/hooks/register.tsx
 // (`rowSvg`, `crab`), vendored in this repo at plugins/savvy-progress.
 
@@ -11,7 +11,9 @@ const CRAB_W = 26
 // The crab's drawing grid is 30 units wide.
 const CRAB_BOX = 30
 const CRAB_SCALE = 0.8
-const PERCENT_W = 40
+const PERCENT_W = 38
+// Space between two meters.
+const GAP = 18
 const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif"
 const CLAY = '#D97757'
 const INK = '#1F1E1D'
@@ -40,8 +42,6 @@ const charEm = (ch: string): number => (/[\s.,:;'|!il1()[\]/]/.test(ch) ? 0.3 : 
 
 export const textWidth = (s: string, size: number): number => [...s].reduce((w, ch) => w + charEm(ch) * size, 0)
 
-// Width of the title slot that fits every title, so the rows' bars line up.
-export const titleSlot = (titles: readonly string[]): number => Math.ceil(Math.max(0, ...titles.map(t => textWidth(t, 13))))
 
 // Plain Clawd crab (24×18 on a 30×28 grid); its legs step while Claude works.
 function crab(x: number, isWalking: boolean): string {
@@ -75,18 +75,16 @@ const STYLE = `<style>
 @media (prefers-reduced-motion: reduce){.t0,.t1,.t2,.t3,.run g{animation:none!important}}
 </style>`
 
-/**
- * One meter as an SVG `width` px wide and ROW_H tall. `titleW` is the shared
- * title slot (`titleSlot`), `hasCrab` puts the crab at the end of the row (the
- * room for it is kept on every row so the bars line up).
- */
-export function meterRowSvg(row: MeterRow, width: number, titleW: number, hasCrab: boolean, isWorking = false): string {
+// One meter inside the row, starting at x and `w` px wide: dot, title, bar
+// (with the pill at the fill head when it fits), percent.
+function segment(row: MeterRow, x: number, w: number, index: number): string {
   const percent = clamp(row.percent)
-  const barX = Math.round(16 + titleW + 12)
-  const barW = Math.max(60, width - barX - PERCENT_W - CRAB_W)
+  const titleW = textWidth(row.title, 12.5)
+  const barX = Math.round(14 + titleW + 8)
+  const barW = Math.max(24, w - barX - PERCENT_W)
   const fillW = Math.round((barW * percent) / 100)
   const y0 = (ROW_H - BAR_H) / 2
-  const clipId = `c${row.title.replace(/[^A-Za-z0-9]/g, '')}`
+  const clipId = `c${index}`
 
   // Dithered fill: sparse at the start, dense toward the head.
   const dots: string[] = []
@@ -95,32 +93,45 @@ export function meterRowSvg(row: MeterRow, width: number, titleW: number, hasCra
   for (let c = 0; c < cols; c++) {
     const density = 0.35 + 0.6 * Math.pow(c / Math.max(1, cols), 1.2)
     for (let r = 0; r < rows; r++) {
-      if (noise(c, r) < density) dots.push(`<rect class="t${Math.floor(noise(r, c) * 4)}" x="${c * CELL + 1}" y="${r * CELL + 1}" width="2" height="2"/>`)
+      if (noise(c + index * 97, r) < density) dots.push(`<rect class="t${Math.floor(noise(r, c) * 4)}" x="${c * CELL + 1}" y="${r * CELL + 1}" width="2" height="2"/>`)
     }
   }
 
+  // The pill only where the bar has room for it; the alt text carries it either way.
   let pill = ''
-  if (row.pill !== undefined && row.pill !== '') {
-    const pillW = Math.round(18 + textWidth(row.pill, 11) * 1.05)
+  const pillW = row.pill ? Math.round(16 + textWidth(row.pill, 10.5) * 1.05) : 0
+  if (row.pill && pillW + 8 <= barW) {
     const pillX = Math.max(0, Math.min(barW - pillW, fillW - pillW))
     pill =
       `<rect x="${pillX}" width="${pillW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${row.color}"/>` +
-      `<text x="${pillX + pillW / 2}" y="${BAR_H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="600" fill="#ffffff">${xml(row.pill)}</text>`
+      `<text x="${pillX + pillW / 2}" y="${BAR_H / 2 + 3.8}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="600" fill="#ffffff">${xml(row.pill)}</text>`
   }
 
-  const percentX = barX + barW + PERCENT_W - 4
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${ROW_H}" viewBox="0 0 ${width} ${ROW_H}">
-${STYLE}
+  return `<g transform="translate(${x},0)">
 <defs><clipPath id="${clipId}"><rect width="${barW}" height="${BAR_H}" rx="${BAR_H / 2}"/></clipPath></defs>
-<circle cx="5" cy="${ROW_H / 2}" r="4" fill="${row.color}"/>
-<text class="t" x="16" y="${ROW_H / 2 + 4.5}" font-family="${FONT}" font-size="13" font-weight="500">${xml(row.title)}</text>
+<circle cx="4" cy="${ROW_H / 2}" r="3.5" fill="${row.color}"/>
+<text class="t" x="14" y="${ROW_H / 2 + 4.3}" font-family="${FONT}" font-size="12.5" font-weight="500">${xml(row.title)}</text>
 <g transform="translate(${barX},${y0})">
 <rect class="k" width="${barW}" height="${BAR_H}" rx="${BAR_H / 2}"/>
 <g clip-path="url(#${clipId})"><g fill="${row.color}">${dots.join('')}</g></g>
 ${pill}
 </g>
-<text class="m" x="${percentX}" y="${ROW_H / 2 + 4.5}" text-anchor="end" font-family="${FONT}" font-size="12.5" font-variant-numeric="tabular-nums">${Math.round(percent)}%</text>
-${hasCrab ? crab(width - CRAB_BOX * CRAB_SCALE, isWorking) : ''}
+<text class="m" x="${barX + barW + PERCENT_W - 6}" y="${ROW_H / 2 + 4.3}" text-anchor="end" font-family="${FONT}" font-size="12" font-variant-numeric="tabular-nums">${Math.round(percent)}%</text>
+</g>`
+}
+
+/**
+ * Every meter side by side in one SVG `width` px wide and ROW_H tall, the
+ * width shared evenly, with the crab at the end (walking while Claude works).
+ */
+export function meterLineSvg(meters: readonly MeterRow[], width: number, isWorking = false): string {
+  const usable = width - CRAB_W - 4
+  const each = meters.length === 0 ? 0 : usable / meters.length
+  const segments = meters.map((meter, i) => segment(meter, Math.round(i * each), Math.round(each - GAP), i)).join('\n')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${ROW_H}" viewBox="0 0 ${width} ${ROW_H}">
+${STYLE}
+${segments}
+${crab(width - CRAB_BOX * CRAB_SCALE, isWorking)}
 </svg>`
 }
 
