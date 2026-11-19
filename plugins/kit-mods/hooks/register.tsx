@@ -1,6 +1,7 @@
 // kit-mods: the usage band above the prompt (context window, session and weekly
 // limits), one row per meter in Savvy Progress' style; and Blast Radius, which
-// holds a destructive command until you press Proceed or Cancel.
+// holds a destructive command until you press Proceed or Cancel; and Replay
+// Theater, which steps through the last turn's file edits (/replay).
 // Everything that touches `$` lives in this file: the engine only follows `$`
 // into functions declared here, so the other files hold pure logic.
 import type { EngineInterface, Register } from 'claude-code'
@@ -11,6 +12,8 @@ import { classify, cleanSummary, describeRisk, diffSummary, formatBytes, isUnmea
 import { CONTEXT_COLOR, limitHex, limitLabel, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from './limits'
 import type { MeterRow } from './meter-svg'
 import { meterBarText, meterRowSvg, ROW_H, titleSlot } from './meter-svg'
+import type { ReplayStep } from './replay'
+import { clampIndex, countChanges, diffLines, hintText, MAX_DIFF_LINES, relPath } from './replay'
 
 const limitsRef = { plugin: 'kit-mods', key: 'limits' } as const
 const contextRef = { plugin: 'kit-mods', key: 'context' } as const
@@ -178,6 +181,97 @@ async function holdRisky<T>($: EngineInterface, command: string, signal: AbortSi
   return { deny: `Blast Radius held this command and did not run it: ${why}. It would have: ${would}. Do not retry it unless the user asks you to.` }
 }
 
+// ---------------------------------------------------------------------------
+// Replay Theater: the last turn's edits, stepped through in a pane.
+
+const REPLAY_PANE = 'kit-replay'
+
+// `pending` fills during a turn; `steps` is the last finished turn's, the ones the pane shows.
+const replay = { pending: [] as ReplayStep[], steps: [] as ReplayStep[], index: 0, isOpen: false, inBand: false }
+
+async function recordEdit($: EngineInterface, step: Omit<ReplayStep, 'file'>, filePath: string): Promise<void> {
+  replay.pending.push({ ...step, file: relPath(await $.session.cwd(), filePath) })
+}
+
+async function recordWrite($: EngineInterface, filePath: string, content: string): Promise<void> {
+  const exists = await $.fs.exists(filePath)
+  const before = exists ? await $.fs.read(filePath) : ''
+  await recordEdit($, { tool: 'Write', note: exists ? 'rewrite' : 'new file', diff: diffLines(before, content) }, filePath)
+}
+
+async function openReplay($: EngineInterface): Promise<boolean> {
+  if (replay.steps.length === 0) return false
+  replay.index = 0
+  replay.isOpen = true
+  // The pane takes the keyboard only while nothing else holds it: hide the band
+  // (whose button may hold the keys) before opening.
+  $.ui.invalidate('ui.render')
+  await $.clock.sleep(200)
+  const placed = await $.ui.open({ id: REPLAY_PANE, title: 'Replay Theater', focus: true, closeOnEscape: true })
+  replay.inBand = !placed.isPlaced
+  $.ui.invalidate('ui.render')
+  return true
+}
+
+function replayView($: EngineInterface, ui: Elements, bodyColumns: number, maxDiff: number) {
+  const { Box, Text, Button } = ui
+  const total = replay.steps.length
+  const k = clampIndex(replay.index, total)
+  const step = replay.steps[k]
+  if (step === undefined) return <Text dimColor>No edits to replay.</Text>
+  const width = Math.max(40, bodyColumns - 4)
+  const { add, del } = countChanges(step.diff)
+  const shown = step.diff.slice(0, maxDiff)
+  const go = (to: number) => () => {
+    replay.index = clampIndex(to, total)
+    $.ui.invalidate('ui.render')
+  }
+  const close = () => {
+    replay.isOpen = false
+    if (!replay.inBand) void quietly($.ui.close({ id: REPLAY_PANE }))
+    replay.inBand = false
+    $.ui.invalidate('ui.render')
+  }
+  return (
+    <Box flexDirection="column" borderStyle="round" borderColor="magenta" paddingX={1}>
+      <Box flexDirection="row" justifyContent="space-between">
+        <Text bold color="magenta">▶ Replay Theater</Text>
+        <Text bold>{`step ${k + 1} of ${total}`}</Text>
+      </Box>
+      <Box flexDirection="row">
+        {replay.steps.map((_, n) => (
+          <Text key={`s${n}`} inverse={n === k} color={n === k ? 'cyan' : undefined} dimColor={n !== k}>{` ${n + 1} `}</Text>
+        ))}
+      </Box>
+      <Text bold color="cyan" wrap="truncate-start">{step.file}</Text>
+      <Box flexDirection="row" gap={2}>
+        <Text dimColor>{step.note ? `${step.tool} · ${step.note}` : step.tool}</Text>
+        <Text color="green">{`+${add}`}</Text>
+        <Text color="red">{`-${del}`}</Text>
+      </Box>
+      <Box flexDirection="column" marginTop={1}>
+        {shown.map((line, n) => (
+          <Text
+            key={`d${n}`}
+            color={line.op === '+' ? 'green' : line.op === '-' ? 'red' : undefined}
+            dimColor={line.op === ' ' || line.op === '~'}
+            wrap="truncate-end"
+          >
+            {`${line.op === '~' ? ' ' : line.op} ${line.text}`.slice(0, width)}
+          </Text>
+        ))}
+        {step.diff.length > maxDiff && <Text dimColor>{`  … ${step.diff.length - maxDiff} more lines`}</Text>}
+        {shown.length === 0 && <Text dimColor>  (no line changes)</Text>}
+      </Box>
+      <Box flexDirection="row" gap={2} marginTop={1}>
+        <Button key="prev" label="◀ Prev" hotkey="p" onPress={go(k - 1)} />
+        <Button key="next" label="Next ▶" hotkey="n" autoFocus onPress={go(k + 1)} />
+        <Button key="close" label="Close" hotkey="c" onPress={close} />
+      </Box>
+    </Box>
+  )
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
@@ -186,12 +280,50 @@ export const register: Register = on => {
     await refreshUsage($, seed)
     // Keeps the reset countdowns current between turns.
     $.clock.every(60_000, () => void quietly(refreshUsage($)))
+    await $.command.register({ name: 'replay', description: "Replay Theater: step through the last turn's file edits" })
     return result
   })
+
+  on('command.run', { command: 'replay' }, async $ => {
+    const opened = await openReplay($)
+    return { text: opened ? `Replay Theater: ${replay.steps.length} edits` : 'Replay Theater: no edits in the last turn.' }
+  })
+
+  // Record each edit, then let it run: recording never blocks or changes a call.
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
+    await quietly(recordEdit($, { tool: 'Edit', note: e.replace_all ? 'replace all' : '', diff: diffLines(e.old_string, e.new_string) }, e.file_path))
+    return next(e)
+  })
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => {
+    await quietly(recordWrite($, e.file_path, e.content))
+    return next(e)
+  })
+
+  on('turn.start', ($, e, next) => {
+    replay.pending = []
+    return next(e)
+  })
+
+  on('ui.close', ($, e, next) => {
+    if (e.id === REPLAY_PANE) replay.isOpen = false
+    $.ui.invalidate('ui.render')
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: REPLAY_PANE }, ($, e) =>
+    replayView($, $.ui.resolve(e), e.props.bodyColumns || 100, MAX_DIFF_LINES),
+  )
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined) await quietly(refreshUsage($))
+    // At the end of a main-loop turn with edits, they become the replay.
+    if (e.agentId === undefined && replay.pending.length > 0) {
+      replay.steps = replay.pending
+      replay.pending = []
+      replay.index = 0
+      $.ui.invalidate('ui.render')
+    }
     return result
   })
 
@@ -217,9 +349,20 @@ export const register: Register = on => {
     // A held command whose pane wasn't placed answers from the band.
     const blastShown = held
     if (blastShown !== null && blastShown.where === 'band') return blastReport(ui, blastShown)
+    // A replay whose pane wasn't placed plays in the band.
+    if (replay.isOpen && replay.inBand) {
+      return replayView($, ui, e.props.bodyColumns || 100, Math.max(3, Math.min(MAX_DIFF_LINES, (e.props.maxRows || 20) - 7)))
+    }
+    const hint =
+      replay.steps.length > 0 && !replay.isOpen ? (
+        <Box key="replay" flexDirection="row" gap={2} paddingX={1}>
+          <Text color="magenta" bold>{hintText(replay.steps.length)}</Text>
+          <ui.Button key="open-replay" label="Replay" hotkey="r" onPress={() => void openReplay($)} />
+        </Box>
+      ) : null
 
     const [{ value: limits = [] }, { value: context = null }] = await Promise.all([$.state.get(limitsRef), $.state.get(contextRef)])
-    if (limits.length === 0 && context === null) return next(e)
+    if (limits.length === 0 && context === null) return hint ?? next(e)
 
     const now = await $.clock.now()
     const meters: MeterRow[] = [
@@ -240,6 +383,7 @@ export const register: Register = on => {
       const titleW = titleSlot(meters.map(meter => meter.title))
       return (
         <Box flexDirection="column">
+          {hint}
           {meters.map((meter, i) => (
             <Svg
               key={meter.title}
@@ -257,6 +401,7 @@ export const register: Register = on => {
     const titleW = Math.max(...meters.map(meter => meter.title.length)) + 1
     return (
       <Box flexDirection="column" paddingX={1}>
+        {hint}
         {meters.map(meter => (
           <Box key={meter.title} flexDirection="row" columnGap={1}>
             <Text color={meter.color}>●</Text>
