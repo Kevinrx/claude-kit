@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { classify, cleanSummary, diffSummary, pushSummary } from '../hooks/blast'
-import { isWriter, spawnRefusal } from '../hooks/delegation'
-import { barSvg, filledCells, limitHex, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from '../hooks/limits'
-import { isProgressFile, parsePlan, pickActive } from '../hooks/plan'
+import { limitHex, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from '../hooks/limits'
+import { meterBarText, meterRowSvg, titleSlot } from '../hooks/meter-svg'
 
 describe('blast radius', () => {
   test('recognizes the destructive commands guard-commands asks about', () => {
@@ -39,31 +38,6 @@ describe('blast radius', () => {
     expect(pushSummary('origin/main', '')).toEqual(['drops no commits from origin/main (as of the last fetch)'])
     const many = Array.from({ length: 7 }, (_, i) => `abc${i} commit ${i}`).join('\n')
     expect(pushSummary('origin/main', many)).toHaveLength(7)
-  })
-})
-
-describe('delegation rules', () => {
-  const reader = { type: 'kit:researcher', isWorktree: false }
-  const writer = { type: 'kit:implementer', isWorktree: false }
-
-  test('allows up to three running subagents', () => {
-    expect(spawnRefusal('kit:researcher', false, [reader, reader])).toBe(undefined)
-    expect(spawnRefusal('kit:researcher', false, [reader, reader, reader])).toMatch(/at most 3/)
-  })
-
-  test('a second writer needs a worktree', () => {
-    expect(spawnRefusal('kit:implementer', false, [writer])).toMatch(/isolation: "worktree"/)
-    expect(spawnRefusal('general-purpose', false, [writer])).toMatch(/own worktree/)
-    expect(spawnRefusal('kit:implementer', true, [writer])).toBe(undefined)
-    expect(spawnRefusal('kit:implementer', false, [reader])).toBe(undefined)
-    expect(spawnRefusal('kit:reviewer', false, [writer])).toBe(undefined)
-  })
-
-  test('only known read-only agents count as readers', () => {
-    expect(isWriter('Explore')).toBe(false)
-    expect(isWriter('kit:security-reviewer')).toBe(false)
-    expect(isWriter('fork')).toBe(true)
-    expect(isWriter('some-plugin:agent')).toBe(true)
   })
 })
 
@@ -114,12 +88,11 @@ describe('limits', () => {
   })
 
   test('formats bars and countdowns', () => {
-    expect(filledCells(42, 10)).toBe(4)
-    expect(filledCells(130, 6)).toBe(6)
-    expect(filledCells(-5, 6)).toBe(0)
-    expect(barSvg(44, 96, limitHex(44))).toMatch(/<rect width="42\.2" height="6" rx="3" fill="#3fb950"\/>/)
-    expect(barSvg(95, 96, limitHex(95))).toMatch(/fill="#f85149"/)
-    expect(barSvg(0, 96, '#58a6ff')).toMatch(/<rect width="0\.0"/)
+    expect(meterBarText(42, 10)).toBe('████░░░░░░')
+    expect(meterBarText(130, 6)).toBe('██████')
+    expect(meterBarText(-5, 6)).toBe('░░░░░░')
+    expect(limitHex(44)).toBe('#3fb950')
+    expect(limitHex(95)).toBe('#f85149')
     const now = Date.parse('2026-10-02T12:00:00Z')
     expect(untilReset('2026-10-02T14:10:00Z', now)).toBe('2h 10m')
     expect(untilReset('2026-10-05T16:00:00Z', now)).toBe('3d 4h')
@@ -129,63 +102,31 @@ describe('limits', () => {
   })
 })
 
-describe('plan', () => {
-  const planText = '# Refresh tokens\ngoal: x\n\n## Steps\n### 1. Schema — wave 1\n### 2. API — wave 2\n### 3. UI — wave 3\n'
-  const progress = 'status: in progress\n\n## Log\n- 1. Schema — done — bin/rspec green\n- 2. API — done — bin/rspec green\n'
+describe('meter rows', () => {
+  const row = { title: 'Session', percent: 42, color: '#3fb950', pill: '↻ 2h 10m' }
 
-  test('reads title, status and step counts', () => {
-    expect(parsePlan('refresh', planText, progress)).toEqual({ slug: 'refresh', title: 'Refresh tokens', status: 'in progress', done: 2, total: 3 })
-    expect(parsePlan('bare', '', '')).toEqual({ slug: 'bare', title: 'bare', status: 'unknown', done: 0, total: 0 })
+  test('draws the title, the percent, the pill and a dithered fill in the meter color', () => {
+    const svg = meterRowSvg(row, 600, titleSlot(['Context', 'Session', 'Weekly']), true)
+    expect(svg).toMatch(/^<svg [^>]*width="600" height="22"/)
+    expect(svg).toContain('>Session</text>')
+    expect(svg).toContain('>42%</text>')
+    expect(svg).toContain('>↻ 2h 10m</text>')
+    expect(svg).toContain('<g fill="#3fb950"><rect class="t')
+    expect(svg).toContain('prefers-reduced-motion')
   })
 
-  // Real logs from /kit:implement runs: the wording varies, steps get redone after a resume.
-  test('counts each done step once, however the log names it', () => {
-    const plan = '# Demo\n### 1. Create hello.txt — wave 1 — difficulty: low\n### 2. Create world.txt — wave 1\n### 3. Write README index — wave 2\n'
-    const byTitle = [
-      'status: done',
-      '## Log',
-      '- 2026-10-02 — step 1 (Create hello.txt): done (marked done for demo)',
-      '- 2026-10-02 — resume: step 1 log entry didn\'t match the tree → redone',
-      '- Create hello.txt — done — `Test-Path demo/hello.txt` → True',
-      '- Create world.txt — done — `Test-Path demo/world.txt` → True',
-      '- Gate: `Test-Path …` → True True True',
-    ].join('\n')
-    expect(parsePlan('demo', plan, byTitle).done).toBe(2)
-    expect(parsePlan('demo', plan, `${byTitle}\n- Write README index — done — lists both`).done).toBe(3)
-    expect(parsePlan('demo', plan, 'status: in progress\r\n## Log\r\n- 1. Create hello.txt — done — ok\r\n- 3. Write README index — done — ok\r\n').done).toBe(2)
-    expect(parsePlan('demo', plan, 'status: in progress\n## Log\n- 2026-10-02 — step 1 (Create hello.txt): done (marked done for demo)\n').done).toBe(1)
-    expect(parsePlan('demo', plan, 'status: in progress\n## Log\n- 1. Create hello.txt — done — a\n- 1. Create hello.txt — done — redone after resume\n').done).toBe(1)
-    // A title that is a prefix of another step's title doesn't borrow its done line.
-    const similar = '# UI\n### 1. UI — wave 1\n### 2. UI tests — wave 2\n'
-    expect(parsePlan('ui', similar, 'status: in progress\n## Log\n- UI tests — done — green\n').done).toBe(1)
-    expect(parsePlan('ui', similar, 'status: in progress\n## Log\n- 3. Build UI tests — done — green\n').done).toBe(0)
-    // "not done" is a failure, not a completion.
-    expect(parsePlan('demo', plan, 'status: blocked\n## Log\n- 2. Create world.txt — not done — gate failing after 3 attempts\n').done).toBe(0)
-    // A step that is only mentioned, never marked done, doesn't count.
-    expect(parsePlan('demo', plan, 'status: in progress\n## Log\n- 2. Create world.txt — failed — permission denied\n').done).toBe(0)
+  test('clamps the percent, escapes text and leaves out the crab and an empty pill', () => {
+    const svg = meterRowSvg({ title: 'A<b>&', percent: 140, color: '#f85149' }, 400, 40, false)
+    expect(svg).toContain('>100%</text>')
+    expect(svg).toContain('>A&lt;b&gt;&amp;</text>')
+    expect(svg).not.toContain('#D97757')
+    expect(svg).not.toContain('font-size="11"')
+    expect(meterRowSvg({ ...row, percent: Number.NaN }, 400, 40, false)).toContain('>0%</text>')
   })
 
-  test('picks the most recently touched open plan, and a just-finished one for a while', () => {
-    const now = 100 * 60_000
-    const plan = (slug: string, status: string) => ({ slug, title: slug, status, done: 0, total: 1 })
-    const active = pickActive(
-      [
-        { mtimeMs: now - 30 * 60_000, plan: plan('finished', 'done') },
-        { mtimeMs: now - 3 * 60_000, plan: plan('older', 'planned') },
-        { mtimeMs: now - 2 * 60_000, plan: plan('newer', 'in progress') },
-      ],
-      now,
-    )
-    expect(active).toEqual({ ...plan('newer', 'in progress'), others: 1 })
-    expect(pickActive([{ mtimeMs: now - 60_000, plan: plan('just-done', 'done') }], now)).toEqual({ ...plan('just-done', 'done'), others: 0 })
-    expect(pickActive([{ mtimeMs: now - 30 * 60_000, plan: plan('finished', 'done') }], now)).toBe(null)
-  })
-
-  test('spots a plan progress file in any path spelling', () => {
-    expect(isProgressFile('C:\\repo\\.claude\\kit-plans\\demo\\PROGRESS.md')).toBe(true)
-    expect(isProgressFile('/repo/.claude/kit-plans/demo/PROGRESS.md')).toBe(true)
-    expect(isProgressFile('.claude/kit-plans/demo/PROGRESS.md')).toBe(true)
-    expect(isProgressFile('/repo/.claude/kit-plans/demo/PLAN.md')).toBe(false)
-    expect(isProgressFile('/repo/docs/PROGRESS.md')).toBe(false)
+  test('shares one title slot so the bars line up, and the crab walks while working', () => {
+    expect(titleSlot(['Context', 'Weekly'])).toBeGreaterThanOrEqual(titleSlot(['Weekly']))
+    expect(meterRowSvg(row, 600, 60, true, true)).toContain('class="run"')
+    expect(meterRowSvg(row, 600, 60, true, false)).not.toContain('class="run"')
   })
 })
