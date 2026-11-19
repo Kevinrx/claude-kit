@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { classify, cleanSummary, diffSummary, pushSummary } from '../hooks/blast'
+import { classify, cleanSummary, diffSummary, migrationSummary, pushSummary } from '../hooks/blast'
 import { limitHex, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from '../hooks/limits'
 import { meterBarText, meterRowSvg, titleSlot } from '../hooks/meter-svg'
 
@@ -19,6 +19,24 @@ describe('blast radius', () => {
     expect(classify('cd app && git reset --hard')).toEqual({ kind: 'reset-hard', cwd: 'app' })
     expect(classify('git -C /repo clean -f')).toEqual({ kind: 'clean', cwd: '/repo', flags: [] })
     expect(classify('cd app; rm -r tmp')).toEqual({ kind: 'rm', cwd: 'app', paths: ['tmp'] })
+  })
+
+  test('recognizes what Blast Radius adds: rm -f, prefixes, pushd/popd, subshells and migrations', () => {
+    expect(classify('rm -f app.log')).toEqual({ kind: 'rm', cwd: undefined, paths: ['app.log'] })
+    expect(classify('sudo -u web \\rm -r /srv/old')).toEqual({ kind: 'rm', cwd: undefined, paths: ['/srv/old'] })
+    expect(classify('FOO=1 nohup git reset --hard')).toEqual({ kind: 'reset-hard', cwd: undefined })
+    expect(classify('pushd app && popd && git clean -f')).toEqual({ kind: 'clean', cwd: undefined, flags: [] })
+    expect(classify('pushd app && git clean -f')).toEqual({ kind: 'clean', cwd: 'app', flags: [] })
+    expect(classify('(cd sub && make) && rm -r tmp')).toEqual({ kind: 'rm', cwd: undefined, paths: ['tmp'] })
+    expect(classify('bin/rails db:migrate')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'rails' })
+    expect(classify('cd api && python3 manage.py migrate')).toEqual({ kind: 'migrate', cwd: 'api', tool: 'django' })
+    expect(classify('npx prisma migrate deploy')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'prisma' })
+    expect(classify('alembic upgrade head')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'alembic' })
+    expect(classify('knex migrate')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'unknown' })
+    expect(classify('bin/rails db:migrate:status')).toBe(undefined)
+    expect(classify('grep -r migrate .')).toBe(undefined)
+    expect(migrationSummary('django', '[X] 0001_initial\n[ ] 0002_add\n[ ] 0003_drop\n')).toEqual(['2 pending migration(s)', '  0002_add', '  0003_drop'])
+    expect(migrationSummary('rails', '   up     1 Init\n')).toEqual(['nothing pending'])
   })
 
   test('leaves safe commands alone', () => {
