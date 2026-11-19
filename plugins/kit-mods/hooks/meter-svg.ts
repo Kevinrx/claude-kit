@@ -1,6 +1,6 @@
 // The usage meters side by side in one band row, drawn in Savvy Progress' style:
 // for each a dot, the title, a rounded track with a dithered, twinkling pixel
-// fill, a pill at the fill head, and the percent; the pixel crab at the end.
+// fill and the percent in a pill at the fill head, then the detail; the pixel crab at the end.
 // Adapted from savvy-progress by johnnyvizz (MIT), plugins/savvy-progress/hooks/register.tsx
 // (`rowSvg`, `crab`), vendored in this repo at plugins/savvy-progress.
 
@@ -11,7 +11,8 @@ const CRAB_W = 26
 // The crab's drawing grid is 30 units wide.
 const CRAB_BOX = 30
 const CRAB_SCALE = 0.8
-const PERCENT_W = 38
+// Room after each bar for its detail ("110k/1M", "↻ 2h 10m").
+const DETAIL_W = 66
 // Space between two meters.
 const GAP = 18
 const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif"
@@ -22,8 +23,8 @@ export type MeterRow = {
   title: string
   percent: number
   color: string
-  /** Text in the pill at the fill head ("110k/1M", "↻ 2h 10m"); none draws no pill. */
-  pill?: string
+  /** Text after the bar ("110k/1M", "↻ 2h 10m"); the percent itself rides in the pill. */
+  detail?: string
 }
 
 const clamp = (percent: number): number => (Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0)
@@ -41,6 +42,17 @@ export const xml = (s: string): string =>
 const charEm = (ch: string): number => (/[\s.,:;'|!il1()[\]/]/.test(ch) ? 0.3 : /[A-Zmw@%]/.test(ch) ? 0.72 : 0.56)
 
 export const textWidth = (s: string, size: number): number => [...s].reduce((w, ch) => w + charEm(ch) * size, 0)
+
+// Cuts `s` to fit `maxW` pixels, with an ellipsis when it had to cut.
+export function fitText(s: string, size: number, maxW: number): string {
+  if (textWidth(s, size) <= maxW) return s
+  let out = ''
+  for (const ch of s) {
+    if (textWidth(`${out}${ch}…`, size) > maxW) break
+    out += ch
+  }
+  return `${out}…`
+}
 
 
 // Plain Clawd crab (24×18 on a 30×28 grid); its legs step while Claude works.
@@ -76,12 +88,12 @@ const STYLE = `<style>
 </style>`
 
 // One meter inside the row, starting at x and `w` px wide: dot, title, bar
-// (with the pill at the fill head when it fits), percent.
+// with the percent in the pill at the fill head, then the detail.
 function segment(row: MeterRow, x: number, w: number, index: number): string {
   const percent = clamp(row.percent)
   const titleW = textWidth(row.title, 12.5)
   const barX = Math.round(14 + titleW + 8)
-  const barW = Math.max(24, w - barX - PERCENT_W)
+  const barW = Math.max(40, w - barX - DETAIL_W)
   const fillW = Math.round((barW * percent) / 100)
   const y0 = (ROW_H - BAR_H) / 2
   const clipId = `c${index}`
@@ -97,15 +109,17 @@ function segment(row: MeterRow, x: number, w: number, index: number): string {
     }
   }
 
-  // The pill only where the bar has room for it; the alt text carries it either way.
-  let pill = ''
-  const pillW = row.pill ? Math.round(16 + textWidth(row.pill, 10.5) * 1.05) : 0
-  if (row.pill && pillW + 8 <= barW) {
-    const pillX = Math.max(0, Math.min(barW - pillW, fillW - pillW))
-    pill =
-      `<rect x="${pillX}" width="${pillW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${row.color}"/>` +
-      `<text x="${pillX + pillW / 2}" y="${BAR_H / 2 + 3.8}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="600" fill="#ffffff">${xml(row.pill)}</text>`
-  }
+  // The percent rides in the pill at the fill head, as Savvy's label does.
+  const label = `${Math.round(percent)}%`
+  const pillW = Math.min(barW, Math.round(14 + textWidth(label, 10.5) * 1.05))
+  const pillX = Math.max(0, Math.min(barW - pillW, fillW - pillW))
+  const pill =
+    `<rect x="${pillX}" width="${pillW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${row.color}"/>` +
+    `<text x="${pillX + pillW / 2}" y="${BAR_H / 2 + 3.8}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="600" font-variant-numeric="tabular-nums" fill="#ffffff">${label}</text>`
+  const detail =
+    row.detail === undefined || row.detail === ''
+      ? ''
+      : `<text class="m" x="${barX + barW + 8}" y="${ROW_H / 2 + 4.3}" font-family="${FONT}" font-size="12" font-variant-numeric="tabular-nums">${xml(fitText(row.detail, 12, DETAIL_W - 8))}</text>`
 
   return `<g transform="translate(${x},0)">
 <defs><clipPath id="${clipId}"><rect width="${barW}" height="${BAR_H}" rx="${BAR_H / 2}"/></clipPath></defs>
@@ -116,7 +130,7 @@ function segment(row: MeterRow, x: number, w: number, index: number): string {
 <g clip-path="url(#${clipId})"><g fill="${row.color}">${dots.join('')}</g></g>
 ${pill}
 </g>
-<text class="m" x="${barX + barW + PERCENT_W - 6}" y="${ROW_H / 2 + 4.3}" text-anchor="end" font-family="${FONT}" font-size="12" font-variant-numeric="tabular-nums">${Math.round(percent)}%</text>
+${detail}
 </g>`
 }
 

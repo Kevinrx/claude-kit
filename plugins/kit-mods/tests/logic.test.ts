@@ -121,29 +121,34 @@ describe('limits', () => {
 })
 
 describe('meter row', () => {
-  const session = { title: 'Session', percent: 42, color: '#3fb950', pill: '↻ 2h 10m' }
-  const context = { title: 'Context', percent: 11, color: '#8f8cf4', pill: '110k/1M' }
+  const session = { title: 'Session', percent: 42, color: '#3fb950', detail: '↻ 2h 10m' }
+  const context = { title: 'Context', percent: 11, color: '#8f8cf4', detail: '110k/1M' }
   const weekly = { title: 'Weekly', percent: 91, color: '#f85149' }
 
-  test('draws every meter side by side: title, percent, pill and a dithered fill in its color', () => {
+  test('draws every meter side by side: the percent in the pill, the detail after the bar', () => {
     const svg = meterLineSvg([context, session, weekly], 900)
     expect(svg).toMatch(/^<svg [^>]*width="900" height="22"/)
     expect(svg.indexOf('>Context</text>')).toBeLessThan(svg.indexOf('>Session</text>'))
     expect(svg.indexOf('>Session</text>')).toBeLessThan(svg.indexOf('>Weekly</text>'))
-    expect(svg).toContain('>42%</text>')
-    expect(svg).toContain('>↻ 2h 10m</text>')
+    // The pill (white text on the meter color) carries the percent; the grey text after the bar the detail.
+    expect(svg).toMatch(/fill="#ffffff">42%<\/text>/)
+    expect(svg).toMatch(/<text class="m"[^>]*>↻ 2h 10m<\/text>/)
+    expect(svg).not.toMatch(/fill="#ffffff">↻/)
     expect(svg).toContain('<g fill="#3fb950"><rect class="t')
     expect(svg).toContain('prefers-reduced-motion')
     // Each meter clips its own fill, so clip ids never collide.
     expect(svg.match(/clipPath id="c\d"/g)).toEqual(['clipPath id="c0"', 'clipPath id="c1"', 'clipPath id="c2"'])
   })
 
-  test('clamps the percent, escapes text, and drops a pill the bar has no room for', () => {
-    const svg = meterLineSvg([{ title: 'A<b>&', percent: 140, color: '#f85149' }], 400)
+  test('clamps the percent, escapes text, and cuts a detail too long for its slot', () => {
+    const svg = meterLineSvg([{ title: 'A<b>&', percent: 140, color: '#f85149', detail: '<x>' }], 400)
     expect(svg).toContain('>100%</text>')
     expect(svg).toContain('>A&lt;b&gt;&amp;</text>')
+    expect(svg).toContain('>&lt;x&gt;</text>')
     expect(meterLineSvg([{ ...session, percent: Number.NaN }], 400)).toContain('>0%</text>')
-    expect(meterLineSvg([session, context, weekly], 260)).not.toContain('>↻ 2h 10m</text>')
+    expect(meterLineSvg([{ ...session, detail: 'resets in a very long while' }], 600)).toMatch(/>resets[^<]*…<\/text>/)
+    // No detail, no text after the bar.
+    expect(meterLineSvg([weekly], 600)).not.toContain('<text class="m"')
   })
 
   test('ends with the crab, which walks while Claude works', () => {

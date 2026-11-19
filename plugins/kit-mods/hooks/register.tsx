@@ -368,10 +368,10 @@ export const register: Register = on => {
     const meters: MeterRow[] = [
       ...(context === null
         ? []
-        : [{ title: 'Context', percent: context.percent, color: CONTEXT_COLOR, pill: `${shortTokens(context.tokens)}/${shortTokens(context.window)}` }]),
+        : [{ title: 'Context', percent: context.percent, color: CONTEXT_COLOR, detail: `${shortTokens(context.tokens)}/${shortTokens(context.window)}` }]),
       ...limits.map(limit => {
         const reset = untilReset(limit.resetsAt, now)
-        return { title: limitLabel(limit.kind), percent: limit.percentUsed, color: limitHex(limit.percentUsed), pill: reset === undefined ? undefined : `↻ ${reset}` }
+        return { title: limitLabel(limit.kind), percent: limit.percentUsed, color: limitHex(limit.percentUsed), detail: reset === undefined ? undefined : `↻ ${reset}` }
       }),
     ]
 
@@ -381,7 +381,7 @@ export const register: Register = on => {
       // About 8 CSS px per reported column, as Savvy Progress sizes its row.
       const width = Math.max(220, Math.min(1600, (e.props.bodyColumns || 100) * 8 - 48))
       const alt = meters
-        .map(meter => `${meter.title} ${Math.round(meter.percent)}%${meter.pill === undefined ? '' : ` (${meter.pill})`}`)
+        .map(meter => `${meter.title} ${Math.round(meter.percent)}%${meter.detail === undefined ? '' : ` (${meter.detail})`}`)
         .join(', ')
       return (
         <Box flexDirection="column">
@@ -403,7 +403,7 @@ export const register: Register = on => {
               <Text>{meter.title}</Text>
               <Text color={meter.color}>{meterBarText(meter.percent, cells)}</Text>
               <Text bold color={meter.color}>{`${Math.round(meter.percent)}%`}</Text>
-              {meter.pill !== undefined && <Text dimColor>{meter.pill}</Text>}
+              {meter.detail !== undefined && <Text dimColor>{meter.detail}</Text>}
             </Box>
           ))}
         </Box>
