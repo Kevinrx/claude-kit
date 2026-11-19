@@ -127,6 +127,7 @@ function setupPlugins() {
   if (!claude('plugin', 'marketplace', 'add', source)) claude('plugin', 'marketplace', 'update', MARKETPLACE);
   claude('plugin', 'install', `kit@${MARKETPLACE}`);
   claude('plugin', 'install', `kit-mods@${MARKETPLACE}`);
+  claude('plugin', 'install', `savvy-progress@${MARKETPLACE}`);
   for (const plugin of RECOMMENDED) claude('plugin', 'install', plugin);
   // Google Chrome's web best-practice guides; its skill fetches them with `npx modern-web-guidance@latest`.
   claude('plugin', 'marketplace', 'add', 'GoogleChrome/modern-web-guidance');

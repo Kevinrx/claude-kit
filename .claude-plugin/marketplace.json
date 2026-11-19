@@ -19,6 +19,13 @@
       "source": "./plugins/kit-mods",
       "category": "development",
       "tags": ["mods", "workflow", "usage"]
+    },
+    {
+      "name": "savvy-progress",
+      "description": "Vendored from johnnyvizz/claude-kit (MIT, Claude Code 2.1.287+): a progress bar above the prompt, fed by /kit:implement, and an agents panel (/agents-info) with running and finished subagents, model, context, cost and time.",
+      "source": "./plugins/savvy-progress",
+      "category": "development",
+      "tags": ["mods", "agents", "progress"]
     }
   ]
 }
