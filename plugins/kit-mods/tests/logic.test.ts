@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { classify, cleanSummary, diffSummary, pushSummary } from '../hooks/blast'
-import { isWriter, spawnRefusal } from '../hooks/delegation'
-import { barSvg, filledCells, limitHex, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from '../hooks/limits'
-import { isProgressFile, parsePlan, pickActive } from '../hooks/plan'
+import { classify, cleanSummary, diffSummary, migrationSummary, pushSummary } from '../hooks/blast'
+import { limitHex, mergeLimits, parseStoredLimits, pickContext, pickLimits, shortTokens, untilReset } from '../hooks/limits'
+import { meterBarText, meterLineSvg } from '../hooks/meter-svg'
 
 describe('blast radius', () => {
   test('recognizes the destructive commands guard-commands asks about', () => {
@@ -20,6 +19,50 @@ describe('blast radius', () => {
     expect(classify('cd app && git reset --hard')).toEqual({ kind: 'reset-hard', cwd: 'app' })
     expect(classify('git -C /repo clean -f')).toEqual({ kind: 'clean', cwd: '/repo', flags: [] })
     expect(classify('cd app; rm -r tmp')).toEqual({ kind: 'rm', cwd: 'app', paths: ['tmp'] })
+  })
+
+  test('recognizes what Blast Radius adds: rm -f, prefixes, pushd/popd, subshells and migrations', () => {
+    expect(classify('rm -f app.log')).toEqual({ kind: 'rm', cwd: undefined, paths: ['app.log'] })
+    expect(classify('sudo -u web \\rm -r /srv/old')).toEqual({ kind: 'rm', cwd: undefined, paths: ['/srv/old'] })
+    expect(classify('FOO=1 nohup git reset --hard')).toEqual({ kind: 'reset-hard', cwd: undefined })
+    expect(classify('pushd app && popd && git clean -f')).toEqual({ kind: 'clean', cwd: undefined, flags: [] })
+    expect(classify('pushd app && git clean -f')).toEqual({ kind: 'clean', cwd: 'app', flags: [] })
+    expect(classify('(cd sub && make) && rm -r tmp')).toEqual({ kind: 'rm', cwd: undefined, paths: ['tmp'] })
+    expect(classify('bin/rails db:migrate')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'rails' })
+    expect(classify('cd api && python3 manage.py migrate')).toEqual({ kind: 'migrate', cwd: 'api', tool: 'django' })
+    expect(classify('npx prisma migrate deploy')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'prisma' })
+    expect(classify('alembic upgrade head')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'alembic' })
+    expect(classify('knex migrate')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'unknown' })
+    expect(classify('bin/rails db:migrate:status')).toBe(undefined)
+    expect(classify('grep -r migrate .')).toBe(undefined)
+  })
+
+  test('catches clustered and long flags and git global options (review of PR 22)', () => {
+    expect(classify('git push -fu origin main')).toEqual({ kind: 'force-push', cwd: undefined })
+    expect(classify('git push -uf origin main')).toEqual({ kind: 'force-push', cwd: undefined })
+    expect(classify('git clean --force -d')).toEqual({ kind: 'clean', cwd: undefined, flags: ['d'] })
+    expect(classify('git -c core.pager=cat reset --hard')).toEqual({ kind: 'reset-hard', cwd: undefined })
+    expect(classify('git --no-pager reset --hard')).toEqual({ kind: 'reset-hard', cwd: undefined })
+    expect(classify('git -C app --no-pager clean -f')).toEqual({ kind: 'clean', cwd: 'app', flags: [] })
+  })
+
+  test('leaves read-only commands that mention a migration alone (review of PR 22)', () => {
+    for (const command of [
+      'grep -rn "db:migrate" config/',
+      'rg "alembic upgrade" docs',
+      'echo "run bin/rails db:migrate next"',
+      'gh pr list --search migrate',
+      'python manage.py migrate --plan',
+      'npx prisma migrate status',
+      'npx prisma migrate diff --from-empty',
+      'git clean -nf',
+      'git clean -f --dry-run',
+      'git push -u origin main',
+    ]) {
+      expect(classify(command)).toBe(undefined)
+    }
+    expect(migrationSummary('django', '[X] 0001_initial\n[ ] 0002_add\n[ ] 0003_drop\n')).toEqual(['2 pending migration(s)', '  0002_add', '  0003_drop'])
+    expect(migrationSummary('rails', '   up     1 Init\n')).toEqual(['nothing pending'])
   })
 
   test('leaves safe commands alone', () => {
@@ -39,31 +82,6 @@ describe('blast radius', () => {
     expect(pushSummary('origin/main', '')).toEqual(['drops no commits from origin/main (as of the last fetch)'])
     const many = Array.from({ length: 7 }, (_, i) => `abc${i} commit ${i}`).join('\n')
     expect(pushSummary('origin/main', many)).toHaveLength(7)
-  })
-})
-
-describe('delegation rules', () => {
-  const reader = { type: 'kit:researcher', isWorktree: false }
-  const writer = { type: 'kit:implementer', isWorktree: false }
-
-  test('allows up to three running subagents', () => {
-    expect(spawnRefusal('kit:researcher', false, [reader, reader])).toBe(undefined)
-    expect(spawnRefusal('kit:researcher', false, [reader, reader, reader])).toMatch(/at most 3/)
-  })
-
-  test('a second writer needs a worktree', () => {
-    expect(spawnRefusal('kit:implementer', false, [writer])).toMatch(/isolation: "worktree"/)
-    expect(spawnRefusal('general-purpose', false, [writer])).toMatch(/own worktree/)
-    expect(spawnRefusal('kit:implementer', true, [writer])).toBe(undefined)
-    expect(spawnRefusal('kit:implementer', false, [reader])).toBe(undefined)
-    expect(spawnRefusal('kit:reviewer', false, [writer])).toBe(undefined)
-  })
-
-  test('only known read-only agents count as readers', () => {
-    expect(isWriter('Explore')).toBe(false)
-    expect(isWriter('kit:security-reviewer')).toBe(false)
-    expect(isWriter('fork')).toBe(true)
-    expect(isWriter('some-plugin:agent')).toBe(true)
   })
 })
 
@@ -114,12 +132,11 @@ describe('limits', () => {
   })
 
   test('formats bars and countdowns', () => {
-    expect(filledCells(42, 10)).toBe(4)
-    expect(filledCells(130, 6)).toBe(6)
-    expect(filledCells(-5, 6)).toBe(0)
-    expect(barSvg(44, 96, limitHex(44))).toMatch(/<rect width="42\.2" height="6" rx="3" fill="#3fb950"\/>/)
-    expect(barSvg(95, 96, limitHex(95))).toMatch(/fill="#f85149"/)
-    expect(barSvg(0, 96, '#58a6ff')).toMatch(/<rect width="0\.0"/)
+    expect(meterBarText(42, 10)).toBe('████░░░░░░')
+    expect(meterBarText(130, 6)).toBe('██████')
+    expect(meterBarText(-5, 6)).toBe('░░░░░░')
+    expect(limitHex(44)).toBe('#3fb950')
+    expect(limitHex(95)).toBe('#f85149')
     const now = Date.parse('2026-10-02T12:00:00Z')
     expect(untilReset('2026-10-02T14:10:00Z', now)).toBe('2h 10m')
     expect(untilReset('2026-10-05T16:00:00Z', now)).toBe('3d 4h')
@@ -129,63 +146,40 @@ describe('limits', () => {
   })
 })
 
-describe('plan', () => {
-  const planText = '# Refresh tokens\ngoal: x\n\n## Steps\n### 1. Schema — wave 1\n### 2. API — wave 2\n### 3. UI — wave 3\n'
-  const progress = 'status: in progress\n\n## Log\n- 1. Schema — done — bin/rspec green\n- 2. API — done — bin/rspec green\n'
+describe('meter row', () => {
+  const session = { title: 'Session', percent: 42, color: '#3fb950', detail: '↻ 2h 10m' }
+  const context = { title: 'Context', percent: 11, color: '#8f8cf4', detail: '110k/1M' }
+  const weekly = { title: 'Weekly', percent: 91, color: '#f85149' }
 
-  test('reads title, status and step counts', () => {
-    expect(parsePlan('refresh', planText, progress)).toEqual({ slug: 'refresh', title: 'Refresh tokens', status: 'in progress', done: 2, total: 3 })
-    expect(parsePlan('bare', '', '')).toEqual({ slug: 'bare', title: 'bare', status: 'unknown', done: 0, total: 0 })
+  test('draws every meter side by side: the percent in the pill, the detail after the bar', () => {
+    const svg = meterLineSvg([context, session, weekly], 900)
+    expect(svg).toMatch(/^<svg [^>]*width="900" height="22"/)
+    expect(svg.indexOf('>Context</text>')).toBeLessThan(svg.indexOf('>Session</text>'))
+    expect(svg.indexOf('>Session</text>')).toBeLessThan(svg.indexOf('>Weekly</text>'))
+    // The pill (white text on the meter color) carries the percent; the grey text after the bar the detail.
+    expect(svg).toMatch(/fill="#ffffff">42%<\/text>/)
+    expect(svg).toMatch(/<text class="m"[^>]*>↻ 2h 10m<\/text>/)
+    expect(svg).not.toMatch(/fill="#ffffff">↻/)
+    expect(svg).toContain('<g fill="#3fb950"><rect class="t')
+    expect(svg).toContain('prefers-reduced-motion')
+    // Each meter clips its own fill, so clip ids never collide.
+    expect(svg.match(/clipPath id="c\d"/g)).toEqual(['clipPath id="c0"', 'clipPath id="c1"', 'clipPath id="c2"'])
   })
 
-  // Real logs from /kit:implement runs: the wording varies, steps get redone after a resume.
-  test('counts each done step once, however the log names it', () => {
-    const plan = '# Demo\n### 1. Create hello.txt — wave 1 — difficulty: low\n### 2. Create world.txt — wave 1\n### 3. Write README index — wave 2\n'
-    const byTitle = [
-      'status: done',
-      '## Log',
-      '- 2026-10-02 — step 1 (Create hello.txt): done (marked done for demo)',
-      '- 2026-10-02 — resume: step 1 log entry didn\'t match the tree → redone',
-      '- Create hello.txt — done — `Test-Path demo/hello.txt` → True',
-      '- Create world.txt — done — `Test-Path demo/world.txt` → True',
-      '- Gate: `Test-Path …` → True True True',
-    ].join('\n')
-    expect(parsePlan('demo', plan, byTitle).done).toBe(2)
-    expect(parsePlan('demo', plan, `${byTitle}\n- Write README index — done — lists both`).done).toBe(3)
-    expect(parsePlan('demo', plan, 'status: in progress\r\n## Log\r\n- 1. Create hello.txt — done — ok\r\n- 3. Write README index — done — ok\r\n').done).toBe(2)
-    expect(parsePlan('demo', plan, 'status: in progress\n## Log\n- 2026-10-02 — step 1 (Create hello.txt): done (marked done for demo)\n').done).toBe(1)
-    expect(parsePlan('demo', plan, 'status: in progress\n## Log\n- 1. Create hello.txt — done — a\n- 1. Create hello.txt — done — redone after resume\n').done).toBe(1)
-    // A title that is a prefix of another step's title doesn't borrow its done line.
-    const similar = '# UI\n### 1. UI — wave 1\n### 2. UI tests — wave 2\n'
-    expect(parsePlan('ui', similar, 'status: in progress\n## Log\n- UI tests — done — green\n').done).toBe(1)
-    expect(parsePlan('ui', similar, 'status: in progress\n## Log\n- 3. Build UI tests — done — green\n').done).toBe(0)
-    // "not done" is a failure, not a completion.
-    expect(parsePlan('demo', plan, 'status: blocked\n## Log\n- 2. Create world.txt — not done — gate failing after 3 attempts\n').done).toBe(0)
-    // A step that is only mentioned, never marked done, doesn't count.
-    expect(parsePlan('demo', plan, 'status: in progress\n## Log\n- 2. Create world.txt — failed — permission denied\n').done).toBe(0)
+  test('clamps the percent, escapes text, and cuts a detail too long for its slot', () => {
+    const svg = meterLineSvg([{ title: 'A<b>&', percent: 140, color: '#f85149', detail: '<x>' }], 400)
+    expect(svg).toContain('>100%</text>')
+    expect(svg).toContain('>A&lt;b&gt;&amp;</text>')
+    expect(svg).toContain('>&lt;x&gt;</text>')
+    expect(meterLineSvg([{ ...session, percent: Number.NaN }], 400)).toContain('>0%</text>')
+    expect(meterLineSvg([{ ...session, detail: 'resets in a very long while' }], 600)).toMatch(/>resets[^<]*…<\/text>/)
+    // No detail, no text after the bar.
+    expect(meterLineSvg([weekly], 600)).not.toContain('<text class="m"')
   })
 
-  test('picks the most recently touched open plan, and a just-finished one for a while', () => {
-    const now = 100 * 60_000
-    const plan = (slug: string, status: string) => ({ slug, title: slug, status, done: 0, total: 1 })
-    const active = pickActive(
-      [
-        { mtimeMs: now - 30 * 60_000, plan: plan('finished', 'done') },
-        { mtimeMs: now - 3 * 60_000, plan: plan('older', 'planned') },
-        { mtimeMs: now - 2 * 60_000, plan: plan('newer', 'in progress') },
-      ],
-      now,
-    )
-    expect(active).toEqual({ ...plan('newer', 'in progress'), others: 1 })
-    expect(pickActive([{ mtimeMs: now - 60_000, plan: plan('just-done', 'done') }], now)).toEqual({ ...plan('just-done', 'done'), others: 0 })
-    expect(pickActive([{ mtimeMs: now - 30 * 60_000, plan: plan('finished', 'done') }], now)).toBe(null)
-  })
-
-  test('spots a plan progress file in any path spelling', () => {
-    expect(isProgressFile('C:\\repo\\.claude\\kit-plans\\demo\\PROGRESS.md')).toBe(true)
-    expect(isProgressFile('/repo/.claude/kit-plans/demo/PROGRESS.md')).toBe(true)
-    expect(isProgressFile('.claude/kit-plans/demo/PROGRESS.md')).toBe(true)
-    expect(isProgressFile('/repo/.claude/kit-plans/demo/PLAN.md')).toBe(false)
-    expect(isProgressFile('/repo/docs/PROGRESS.md')).toBe(false)
+  test('ends with the crab, which walks while Claude works', () => {
+    expect(meterLineSvg([session], 600)).toContain('#D97757')
+    expect(meterLineSvg([session], 600, true)).toContain('class="run"')
+    expect(meterLineSvg([session], 600, false)).not.toContain('class="run"')
   })
 })

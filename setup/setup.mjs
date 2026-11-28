@@ -2,7 +2,8 @@
 // Sets up claude-kit on this machine. Safe to re-run (after a `git pull`, for example).
 //   1. ~/.claude/CLAUDE.md imports global/CLAUDE.md from this repo, so edits here apply everywhere
 //   2. merges global/settings.json into ~/.claude/settings.json
-//   3. adds this repo as a plugin marketplace and installs `kit` plus the recommended plugins
+//   3. adds this repo as a plugin marketplace and installs `kit`, `kit-mods`, `savvy-progress`, the recommended
+//      plugins and the third-party mods (skins, filetree, cache-tax, reflect-mod, you-should-know)
 // Everything it overwrites is backed up to ~/.claude/backups/claude-kit-<timestamp>/ first.
 //
 // Usage: node setup/setup.mjs [--dry-run] [--disable-omc] [--disable-superpowers] [--skip-plugins]
@@ -29,6 +30,15 @@ const RECOMMENDED = [
   'frontend-design@claude-plugins-official',
   'code-review@claude-plugins-official',
 ];
+// Mods from other people's marketplaces: [marketplace repo, plugin@marketplace].
+const THIRD_PARTY_MODS = [
+  ['hellosverre/claude-skins', 'skins@hellosverre-mods'], // skins for tool calls, diffs, tables; /skin
+  ['data-goblin/claude-code-filetree', 'filetree@claude-code-filetree'], // file tree showing where Claude works
+  ['karanb192/claude-code-mods', 'cache-tax@claude-code-mods'], // keeps the prompt cache warm; pings cost tokens
+  ['bayramannakov/claude-reflect', 'reflect-mod@claude-reflect-marketplace'], // corrections → CLAUDE.md rules; one haiku call per short prompt
+];
+// Built into Claude Code, only needs enabling: what Claude did that you should know about.
+const BUILTIN_MODS = ['cc-plugin-you-should-know@builtin'];
 const BACKUP_DIR = join(CLAUDE_DIR, 'backups', `claude-kit-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
 const IS_WINDOWS = process.platform === 'win32';
 
@@ -127,10 +137,16 @@ function setupPlugins() {
   if (!claude('plugin', 'marketplace', 'add', source)) claude('plugin', 'marketplace', 'update', MARKETPLACE);
   claude('plugin', 'install', `kit@${MARKETPLACE}`);
   claude('plugin', 'install', `kit-mods@${MARKETPLACE}`);
+  claude('plugin', 'install', `savvy-progress@${MARKETPLACE}`);
   for (const plugin of RECOMMENDED) claude('plugin', 'install', plugin);
   // Google Chrome's web best-practice guides; its skill fetches them with `npx modern-web-guidance@latest`.
   claude('plugin', 'marketplace', 'add', 'GoogleChrome/modern-web-guidance');
   claude('plugin', 'install', 'modern-web-guidance@googlechrome');
+  for (const [marketplace, plugin] of THIRD_PARTY_MODS) {
+    claude('plugin', 'marketplace', 'add', marketplace);
+    claude('plugin', 'install', plugin);
+  }
+  for (const plugin of BUILTIN_MODS) claude('plugin', 'enable', plugin);
   if (hasCommand('codex')) {
     claude('plugin', 'marketplace', 'add', 'openai/codex-plugin-cc');
     claude('plugin', 'install', 'codex@openai-codex');

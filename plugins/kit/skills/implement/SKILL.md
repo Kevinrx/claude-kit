@@ -23,6 +23,7 @@ Done = every step's **done when** holds + the verification gate is green + deleg
 - Ask once: may I commit each step on the plan branch? (Pushing and PRs are asked separately at the end.) Skip if `--auto`.
 - Create or switch to the plan's branch. Dirty tree → ask before switching.
 - Set `status: in progress` in `PROGRESS.md`.
+- **Progress bar**: if `mcp__savvy-progress__progress` exists (load it with ToolSearch when deferred), call it with the plan's `title`, `total` = step count, `done: 0`, `phase: "plan"` and `tasks` = the step titles. Then after each step's log line: `done` = steps done, `phase: "delegate"`; in §3 `phase: "review"`; in §4 `finished: true`. No tool → skip it silently.
 
 ## 2. Execute, one wave at a time
 
