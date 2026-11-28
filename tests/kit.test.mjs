@@ -119,6 +119,23 @@ test('setup installs modern-web-guidance from its marketplace and the README say
   assert.ok(read(ROOT, 'README.md').includes('modern-web-guidance'), "README.md doesn't mention modern-web-guidance");
 });
 
+test('setup installs impeccable from its marketplace instead of frontend-design and the README says so', () => {
+  const setup = read(ROOT, 'setup', 'setup.mjs');
+  assert.ok(setup.includes(`'pbakaus/impeccable'`), "setup.mjs doesn't add the pbakaus/impeccable marketplace");
+  assert.ok(setup.includes(`'impeccable@impeccable'`), "setup.mjs doesn't install impeccable@impeccable");
+  // frontend-design still appears in setupSettings (it's turned off once), so check only the install list.
+  const recommended = setup.slice(setup.indexOf('const RECOMMENDED = ['), setup.indexOf('];', setup.indexOf('const RECOMMENDED = [')));
+  assert.ok(recommended.length > 0, 'setup.mjs has no RECOMMENDED list');
+  assert.ok(!recommended.includes('frontend-design'), 'setup.mjs still installs frontend-design; Impeccable replaces it');
+  assert.ok(read(ROOT, 'README.md').includes('pbakaus/impeccable'), "README.md doesn't mention Impeccable");
+});
+
+test('vendored pick-ui-library keeps its LICENSE and names its upstream commit', () => {
+  const dir = join(PLUGIN, 'skills', 'pick-ui-library');
+  assert.match(read(dir, 'LICENSE'), /MIT License[\s\S]*Emil Kowalski/, 'pick-ui-library/LICENSE must be the upstream MIT license');
+  assert.match(read(dir, 'SKILL.md'), /github\.com\/emilkowalski\/skills\/blob\/[0-9a-f]{40}\//, 'pick-ui-library/SKILL.md must name the upstream commit it was copied from');
+});
+
 test('global settings pre-approve the modern-web-guidance npx command and never bare npx', () => {
   const allow = JSON.parse(read(ROOT, 'global', 'settings.json')).permissions?.allow ?? [];
   assert.ok(allow.includes('Bash(npx -y modern-web-guidance@latest *)'), 'global/settings.json does not allow the modern-web-guidance npx command');
