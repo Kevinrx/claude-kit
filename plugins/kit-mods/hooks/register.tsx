@@ -299,13 +299,16 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Only a main-loop turn starts a fresh recording: a subagent's turn starts inside it.
   on('turn.start', ($, e, next) => {
-    replay.pending = []
+    if (e.agentId === undefined) replay.pending = []
     return next(e)
   })
 
   on('ui.close', ($, e, next) => {
     if (e.id === REPLAY_PANE) replay.isOpen = false
+    // Closing Blast Radius' pane while it holds a command answers Cancel, so the hold never waits on buttons nobody sees.
+    if (e.id === BLAST_PANE && held !== null && held.decision === null) held.decision = 'cancel'
     $.ui.invalidate('ui.render')
     return next(e)
   })
@@ -343,12 +346,13 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey) return next(e)
     const ui = $.ui.resolve(e)
     const { Box, Text } = ui
-    // A held command whose pane wasn't placed answers from the band.
+    // A held command whose pane wasn't placed answers from the band, even over a survey:
+    // otherwise the hold waits on buttons nobody can see.
     const blastShown = held
     if (blastShown !== null && blastShown.where === 'band') return blastReport(ui, blastShown)
+    if (e.props.hasSurvey) return next(e)
     // A replay whose pane wasn't placed plays in the band.
     if (replay.isOpen && replay.inBand) {
       return replayView($, ui, e.props.bodyColumns || 100, Math.max(3, Math.min(MAX_DIFF_LINES, (e.props.maxRows || 20) - 7)))
@@ -362,7 +366,21 @@ export const register: Register = on => {
       ) : null
 
     const [{ value: limits = [] }, { value: context = null }] = await Promise.all([$.state.get(limitsRef), $.state.get(contextRef)])
-    if (limits.length === 0 && context === null) return hint ?? next(e)
+    if (limits.length === 0 && context === null && hint === null) return next(e)
+
+    // Draw the other plugins' bands (savvy-progress' bar among them) beneath ours, as
+    // savvy-progress does; Claude Code's own placeholder ({ type: 'engine' }) is never
+    // nested, since the desktop drops a band that nests it.
+    const drawn: unknown = await Promise.resolve(next(e)).catch(() => null)
+    const below = drawn !== null && typeof drawn === 'object' && (drawn as { type?: unknown }).type !== 'engine' ? (drawn as JSX.Element) : null
+    if (limits.length === 0 && context === null) {
+      return (
+        <Box flexDirection="column">
+          {hint}
+          {below}
+        </Box>
+      )
+    }
 
     const now = await $.clock.now()
     const meters: MeterRow[] = [
@@ -387,6 +405,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {hint}
           <Svg key="meters" source={meterLineSvg(meters, width, e.props.isWorking)} alt={alt} width={width} height={ROW_H} />
+          {below}
         </Box>
       )
     }
@@ -407,6 +426,7 @@ export const register: Register = on => {
             </Box>
           ))}
         </Box>
+        {below}
       </Box>
     )
   })
@@ -434,8 +454,9 @@ function blastReport({ Box, Text, Button }: Elements, shown: Held) {
         ))}
       </Box>
       <Box flexDirection="row" marginTop={1} gap={2}>
-        <Button key="proceed" label="Proceed" hotkey="1" plain onPress={decide('proceed')} />
-        <Button key="cancel" label="Cancel" hotkey="2" plain autoFocus onPress={decide('cancel')} />
+        {/* Letter hotkeys: a bare digit typed into an empty prompt presses a band Button, letters never do. */}
+        <Button key="proceed" label="Proceed" hotkey="y" plain onPress={decide('proceed')} />
+        <Button key="cancel" label="Cancel" hotkey="n" plain autoFocus onPress={decide('cancel')} />
         <Text dimColor>Claude is waiting on your answer</Text>
       </Box>
     </Box>

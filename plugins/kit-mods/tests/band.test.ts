@@ -101,6 +101,19 @@ test('stays out of the way when there is nothing to show', async ($, on) => {
   }
 })
 
+test("keeps the bands beneath it (savvy-progress' bar) under the meters (review of PR 22)", async ($, on) => {
+  world(on, { tokens: 50_000 })
+  await $.session.start(START)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ plugin: 'kit-mods', surface, ...BAND })
+    // The world's own band hook stands in for the plugins beneath: what it drew must be kept.
+    expect(await ui.find({ type: 'Text', text: 'engine band' })).toBeDefined()
+    expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'desktop' ? 1 : 0)
+    await ui.unmount()
+  }
+})
+
 test('starts from the limits an earlier session saved when the engine reports none yet', async ($, on) => {
   world(on, {
     stored: {

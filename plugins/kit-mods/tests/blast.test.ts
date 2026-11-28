@@ -81,6 +81,21 @@ test('runs the command on Proceed', async ($, on) => {
   expect(w.bashRuns()).toBe(1)
 })
 
+test('answers with letter hotkeys, never digits a prompt could type (review of PR 22)', async ($, on) => {
+  const w = world(on, {})
+  await $.session.start(START)
+
+  const call = $.tool.call({ tool: 'Bash', tool_use_id: 't7', command: 'rm -f app.log' })
+  await w.waits(1)
+  const pane = await $.ui.mount({ plugin: 'kit-mods', surface: 'terminal', ...PANE })
+  expect((await pane.find({ type: 'Button', key: 'proceed' }))?.props.hotkey).toBe('y')
+  expect((await pane.find({ type: 'Button', key: 'cancel' }))?.props.hotkey).toBe('n')
+  await pane.press({ key: 'cancel' })
+  await w.clock.advance(500)
+  await pane.unmount()
+  expect(await call).toEqual({ deny: expect.stringMatching(/Cancel/) })
+})
+
 test('refuses after 10 minutes without an answer', async ($, on) => {
   // Minute-long waits, so ten minutes pass in a few steps.
   const w = world(on, { waitMs: 60_000 })

@@ -63,33 +63,47 @@ function stripPrefixes(words: string[]): string[] {
 }
 
 // Commands that only read, so a bare word "migrate" in them isn't a migration.
-const READ_ONLY = new Set(['ls', 'cat', 'echo', 'printf', 'grep', 'rg', 'find', 'less', 'head', 'tail', 'cd', 'git'])
+const READ_ONLY = new Set(['ls', 'cat', 'echo', 'printf', 'grep', 'rg', 'find', 'less', 'head', 'tail', 'cd', 'git', 'gh', 'sed', 'awk'])
 
 function classifyMigration(words: string[], cwd: string | undefined): Risk | undefined {
+  // A command that only reads ("grep db:migrate", "echo … migrate") is never a migration.
+  if (words[0] === undefined || READ_ONLY.has(words[0])) return undefined
   const joined = words.join(' ')
   if (/\balembic\s+upgrade\b/.test(joined)) return { kind: 'migrate', cwd, tool: 'alembic' }
   if (/\bdb:migrate(?!:status\b)/.test(joined)) return { kind: 'migrate', cwd, tool: 'rails' }
-  if (/\bprisma\s+migrate\b/.test(joined)) return { kind: 'migrate', cwd, tool: 'prisma' }
-  if (/\bmanage\.py\s+migrate\b/.test(joined)) return { kind: 'migrate', cwd, tool: 'django' }
-  if (words[0] !== undefined && !READ_ONLY.has(words[0]) && words.slice(1).includes('migrate')) return { kind: 'migrate', cwd, tool: 'unknown' }
+  // `prisma migrate status|diff` and `manage.py migrate --plan` only report.
+  if (/\bprisma\s+migrate\b/.test(joined) && !/\bprisma\s+migrate\s+(status|diff)\b/.test(joined)) return { kind: 'migrate', cwd, tool: 'prisma' }
+  if (/\bmanage\.py\s+migrate\b/.test(joined) && !words.includes('--plan')) return { kind: 'migrate', cwd, tool: 'django' }
+  if (/\b(prisma|manage\.py)\s+migrate\b/.test(joined)) return undefined
+  if (words.slice(1).includes('migrate')) return { kind: 'migrate', cwd, tool: 'unknown' }
   return undefined
 }
+
+// Git's global options that take a value: `-C` moves where it runs, the rest are skipped.
+const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env'])
 
 function classifyWords(words: string[], cwd: string | undefined): Risk | undefined {
   if (words[0] === 'git') {
     let rest = words.slice(1)
-    while (rest[0] === '-C' && rest[1] !== undefined) {
-      cwd = joinPath(cwd, unquote(rest[1]))
-      rest = rest.slice(2)
+    while (rest[0]?.startsWith('-')) {
+      const option = rest[0]
+      if (GIT_VALUE_OPTIONS.has(option) && rest[1] !== undefined) {
+        if (option === '-C') cwd = joinPath(cwd, unquote(rest[1]))
+        rest = rest.slice(2)
+      } else rest = rest.slice(1)
     }
     const [sub, ...args] = rest
     if (sub === 'reset' && args.includes('--hard')) return { kind: 'reset-hard', cwd }
     if ((sub === 'checkout' || sub === 'restore') && args.filter(a => a !== '--').join(' ') === '.') return { kind: 'discard', cwd }
     if (sub === 'clean') {
-      const flags = args.filter(a => /^-\w+$/.test(a)).join('')
-      if (flags.includes('f')) return { kind: 'clean', cwd, flags: ['d', 'x', 'X'].filter(f => flags.includes(f)) }
+      const short = args.filter(a => /^-\w+$/.test(a)).join('')
+      const isDryRun = short.includes('n') || args.includes('--dry-run')
+      if ((short.includes('f') || args.includes('--force')) && !isDryRun) {
+        return { kind: 'clean', cwd, flags: ['d', 'x', 'X'].filter(f => short.includes(f)) }
+      }
     }
-    if (sub === 'push' && args.some(a => a === '-f' || a.startsWith('--force') || a.startsWith('+'))) return { kind: 'force-push', cwd }
+    // -f, or -f inside a cluster (-fu, -uf), --force*, or a +ref.
+    if (sub === 'push' && args.some(a => /^-[^-]*f/.test(a) || a.startsWith('--force') || a.startsWith('+'))) return { kind: 'force-push', cwd }
     return undefined
   }
   if ((words[0] === 'rm' || words[0]?.endsWith('/rm')) && words.slice(1).some(a => /^-[^-]*[rRf]/.test(a) || a === '--recursive' || a === '--force')) {

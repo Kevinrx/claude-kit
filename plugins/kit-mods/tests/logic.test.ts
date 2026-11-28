@@ -35,6 +35,32 @@ describe('blast radius', () => {
     expect(classify('knex migrate')).toEqual({ kind: 'migrate', cwd: undefined, tool: 'unknown' })
     expect(classify('bin/rails db:migrate:status')).toBe(undefined)
     expect(classify('grep -r migrate .')).toBe(undefined)
+  })
+
+  test('catches clustered and long flags and git global options (review of PR 22)', () => {
+    expect(classify('git push -fu origin main')).toEqual({ kind: 'force-push', cwd: undefined })
+    expect(classify('git push -uf origin main')).toEqual({ kind: 'force-push', cwd: undefined })
+    expect(classify('git clean --force -d')).toEqual({ kind: 'clean', cwd: undefined, flags: ['d'] })
+    expect(classify('git -c core.pager=cat reset --hard')).toEqual({ kind: 'reset-hard', cwd: undefined })
+    expect(classify('git --no-pager reset --hard')).toEqual({ kind: 'reset-hard', cwd: undefined })
+    expect(classify('git -C app --no-pager clean -f')).toEqual({ kind: 'clean', cwd: 'app', flags: [] })
+  })
+
+  test('leaves read-only commands that mention a migration alone (review of PR 22)', () => {
+    for (const command of [
+      'grep -rn "db:migrate" config/',
+      'rg "alembic upgrade" docs',
+      'echo "run bin/rails db:migrate next"',
+      'gh pr list --search migrate',
+      'python manage.py migrate --plan',
+      'npx prisma migrate status',
+      'npx prisma migrate diff --from-empty',
+      'git clean -nf',
+      'git clean -f --dry-run',
+      'git push -u origin main',
+    ]) {
+      expect(classify(command)).toBe(undefined)
+    }
     expect(migrationSummary('django', '[X] 0001_initial\n[ ] 0002_add\n[ ] 0003_drop\n')).toEqual(['2 pending migration(s)', '  0002_add', '  0003_drop'])
     expect(migrationSummary('rails', '   up     1 Init\n')).toEqual(['nothing pending'])
   })

@@ -76,6 +76,8 @@ test('records a turn of edits, hints in the band, and steps through them in the 
 
   await ($.turn.start as Loose)({ text: 'rename', turnId: 't1' })
   await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: 'C:\\repo\\src\\a.ts', old_string: 'const a = 1', new_string: 'const b = 1' })
+  // A subagent's turn starting inside the main turn keeps the edits recorded so far.
+  await ($.turn.start as Loose)({ text: 'scan', turnId: 's1', agentId: 'a1' })
   await $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: 'C:\\repo\\new.md', content: 'hello\n' })
   await $.tool.call({ tool: 'Write', tool_use_id: 'w2', file_path: 'C:\\repo\\old.md', content: 'one\n2\n' })
   // A subagent's turn ending doesn't make the replay.
