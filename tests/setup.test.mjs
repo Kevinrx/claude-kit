@@ -72,3 +72,52 @@ test('setup --disable-superpowers disables it and leaves other plugins alone', (
     'context7@claude-plugins-official': true,
   });
 });
+
+// Runs setup (settings only) against a temp HOME holding these enabledPlugins.
+function runSetupWithPlugins(enabledPlugins) {
+  const home = tempDir();
+  const claudeDir = join(home, '.claude');
+  mkdirSync(claudeDir);
+  writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ enabledPlugins }));
+  const r = spawnSync(process.execPath, [join(ROOT, 'setup', 'setup.mjs'), '--skip-plugins'], {
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const settings = JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8'));
+  return { stdout: r.stdout, enabledPlugins: settings.enabledPlugins };
+}
+
+test('setup disables frontend-design when moving to impeccable and leaves other plugins alone', () => {
+  const r = runSetupWithPlugins({
+    'frontend-design@claude-plugins-official': true,
+    'context7@claude-plugins-official': true,
+  });
+  assert.match(r.stdout, /disabling frontend-design@claude-plugins-official — replaced by impeccable/);
+  assert.deepEqual(r.enabledPlugins, {
+    'frontend-design@claude-plugins-official': false,
+    'context7@claude-plugins-official': true,
+  });
+});
+
+test('setup says nothing about frontend-design when it is already off', () => {
+  const r = runSetupWithPlugins({ 'frontend-design@claude-plugins-official': false });
+  assert.doesNotMatch(r.stdout, /disabling frontend-design/);
+  assert.deepEqual(r.enabledPlugins, { 'frontend-design@claude-plugins-official': false });
+});
+
+test('setup keeps frontend-design on once impeccable is installed (re-enabled on purpose)', () => {
+  const enabledPlugins = {
+    'frontend-design@claude-plugins-official': true,
+    'impeccable@impeccable': true,
+  };
+  const r = runSetupWithPlugins(enabledPlugins);
+  assert.doesNotMatch(r.stdout, /disabling frontend-design/);
+  assert.deepEqual(r.enabledPlugins, enabledPlugins);
+});
+
+test('setup does not add frontend-design when it was never installed', () => {
+  const r = runSetupWithPlugins({ 'context7@claude-plugins-official': true });
+  assert.doesNotMatch(r.stdout, /disabling frontend-design/);
+  assert.deepEqual(r.enabledPlugins, { 'context7@claude-plugins-official': true });
+});

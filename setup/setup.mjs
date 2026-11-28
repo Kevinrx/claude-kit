@@ -3,6 +3,7 @@
 //   1. ~/.claude/CLAUDE.md imports global/CLAUDE.md from this repo, so edits here apply everywhere
 //   2. merges global/settings.json into ~/.claude/settings.json
 //   3. adds this repo as a plugin marketplace and installs `kit` plus the recommended plugins
+//      (Impeccable for frontend design; it replaces frontend-design, which setup turns off once)
 // Everything it overwrites is backed up to ~/.claude/backups/claude-kit-<timestamp>/ first.
 //
 // Usage: node setup/setup.mjs [--dry-run] [--disable-omc] [--disable-superpowers] [--skip-plugins]
@@ -26,9 +27,10 @@ const RECOMMENDED = [
   'context7@claude-plugins-official',
   'typescript-lsp@claude-plugins-official',
   'ruby-lsp@claude-plugins-official',
-  'frontend-design@claude-plugins-official',
   'code-review@claude-plugins-official',
 ];
+const FRONTEND_DESIGN = 'frontend-design@claude-plugins-official';
+const IMPECCABLE = 'impeccable@impeccable';
 const BACKUP_DIR = join(CLAUDE_DIR, 'backups', `claude-kit-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
 const IS_WINDOWS = process.platform === 'win32';
 
@@ -94,6 +96,12 @@ function setupSettings() {
       log(`! disabling ${plugin} — it overlaps with kit (re-enable with: claude plugin enable ${plugin})`);
     }
   }
+  // Impeccable replaces frontend-design, which earlier kit setups installed. Turn it off once,
+  // on the run that moves to Impeccable: after that, a frontend-design re-enabled on purpose stays on.
+  if (next.enabledPlugins?.[FRONTEND_DESIGN] === true && !(IMPECCABLE in next.enabledPlugins)) {
+    next.enabledPlugins[FRONTEND_DESIGN] = false;
+    log(`! disabling ${FRONTEND_DESIGN} — replaced by impeccable (re-enable with: claude plugin enable ${FRONTEND_DESIGN})`);
+  }
   if (JSON.stringify(next) === JSON.stringify(current)) return log('✓ settings.json already up to date');
   write(file, `${JSON.stringify(next, null, 2)}\n`, 'settings.json merged');
 }
@@ -131,6 +139,9 @@ function setupPlugins() {
   // Google Chrome's web best-practice guides; its skill fetches them with `npx modern-web-guidance@latest`.
   claude('plugin', 'marketplace', 'add', 'GoogleChrome/modern-web-guidance');
   claude('plugin', 'install', 'modern-web-guidance@googlechrome');
+  // Frontend design skill with anti-pattern detection; its hooks run on edits and at Stop.
+  claude('plugin', 'marketplace', 'add', 'pbakaus/impeccable');
+  claude('plugin', 'install', IMPECCABLE);
   if (hasCommand('codex')) {
     claude('plugin', 'marketplace', 'add', 'openai/codex-plugin-cc');
     claude('plugin', 'install', 'codex@openai-codex');
