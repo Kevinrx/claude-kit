@@ -31,8 +31,11 @@ function world(on: On, files: Record<string, string> = {}) {
   })
   on('ui.close', () => ({ value: undefined }))
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine band' }))
-  on('fs.exists', ($, e) => ({ value: e.path in files }))
-  on('fs.read', ($, e) => ({ value: files[e.path] ?? '' }))
+  // The engine hands fs hooks absolute, OS-spelled paths (on Linux `C:\repo\x` is resolved
+  // against the working folder), so the files are looked up by their last path part.
+  const name = (path: string) => path.replace(/\\/g, '/').split('/').pop() ?? ''
+  on('fs.exists', ($, e) => ({ value: name(e.path) in files }))
+  on('fs.read', ($, e) => ({ value: files[name(e.path)] ?? '' }))
   on('tool.call', { tool: 'Edit' }, () => ({ result: { filePath: '', oldString: '', newString: '', originalFile: '', structuredPatch: [], userModified: false, replaceAll: false } }) as never)
   on('tool.call', { tool: 'Write' }, () => ({ result: { type: 'create', filePath: '', content: '', structuredPatch: [], originalFile: null } }) as never)
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
@@ -68,7 +71,7 @@ describe('replay diffs', () => {
 })
 
 test('records a turn of edits, hints in the band, and steps through them in the pane', async ($, on) => {
-  const w = world(on, { 'C:\\repo\\old.md': 'one\ntwo\n' })
+  const w = world(on, { 'old.md': 'one\ntwo\n' })
   await $.session.start(START)
 
   await ($.turn.start as Loose)({ text: 'rename', turnId: 't1' })
@@ -92,7 +95,8 @@ test('records a turn of edits, hints in the band, and steps through them in the 
 
   const pane = await $.ui.mount({ plugin: 'kit-mods', surface: 'terminal', ...PANE })
   expect(await pane.find({ type: 'Text', text: 'step 1 of 3' })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: 'src/a.ts' })).toBeDefined()
+  // Relative to the session folder on Windows; on Linux the engine may hand the Windows-spelled path on resolved.
+  expect(await pane.find({ type: 'Text', text: /(^|\/)src\/a\.ts$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: '- const a = 1' })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: '+ const b = 1' })).toBeDefined()
   await pane.press({ key: 'next' })
