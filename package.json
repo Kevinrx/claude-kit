@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node tests/run.mjs",
-    "validate": "claude plugin validate plugins/kit && claude plugin validate plugins/kit-mods && claude plugin validate .",
-    "test:mods": "claude plugin test plugins/kit-mods",
+    "validate": "claude plugin validate plugins/kit && claude plugin validate plugins/kit-mods && claude plugin validate plugins/savvy-progress && claude plugin validate .",
+    "test:mods": "claude plugin test plugins/kit-mods && claude plugin test plugins/savvy-progress",
     "setup": "node setup/setup.mjs"
   },
   "engines": {

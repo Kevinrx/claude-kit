@@ -3,10 +3,8 @@ import type { SessionContextUsage, SessionRateLimit } from 'claude-code'
 
 import type { KitModsContext, KitModsLimit } from '../types'
 
-// Fixed colors for the meters that aren't limits, so they never read as a warning.
-export const CONTEXT_COLOR = '#58a6ff'
-export const PLAN_COLOR = '#a371f7'
-export const AGENTS_COLOR = '#db6d28'
+// The context meter takes Savvy Progress' accent, so it never reads as a warning.
+export const CONTEXT_COLOR = '#8f8cf4'
 
 export function pickContext(context: SessionContextUsage): KitModsContext | null {
   if (!context.window || context.tokens === undefined) return null
@@ -20,7 +18,7 @@ export function shortTokens(n: number): string {
   return String(n)
 }
 
-const LABELS: Record<string, string> = { five_hour: 'Session', seven_day: 'Week' }
+const LABELS: Record<string, string> = { five_hour: 'Session', seven_day: 'Weekly' }
 
 export const pickLimits = (rateLimits: readonly SessionRateLimit[]): KitModsLimit[] =>
   rateLimits
@@ -54,27 +52,12 @@ export function parseStoredLimits(value: unknown): KitModsLimit[] {
 
 export const limitLabel = (kind: string): string => LABELS[kind] ?? kind
 
-const clamp = (percent: number): number => Math.max(0, Math.min(100, percent))
-
-// Terminal bar: how many of `width` cells are filled.
-export const filledCells = (percent: number, width: number): number => Math.round((clamp(percent) / 100) * width)
-
 export const limitColor = (percent: number): string => (percent >= 90 ? 'red' : percent >= 70 ? 'yellow' : 'green')
 
 const HEX: Record<string, string> = { green: '#3fb950', yellow: '#d29922', red: '#f85149' }
 
 export const limitHex = (percent: number): string => HEX[limitColor(percent)] ?? '#3fb950'
 
-// Desktop bar: a rounded track with a rounded fill in `color`, drawn at `width` x 6 px.
-export function barSvg(percent: number, width: number, color: string): string {
-  const fill = clamp(percent) === 0 ? 0 : Math.max(6, (clamp(percent) / 100) * width)
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="6" viewBox="0 0 ${width} 6">` +
-    `<rect width="${width}" height="6" rx="3" fill="#8b949e" fill-opacity="0.25"/>` +
-    `<rect width="${fill.toFixed(1)}" height="6" rx="3" fill="${color}"/>` +
-    '</svg>'
-  )
-}
 
 // "2h 10m", "3d 4h", "12m"; undefined when the window has no reset time.
 export function untilReset(resetsAt: string | undefined, now: number): string | undefined {
