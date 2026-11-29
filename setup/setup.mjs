@@ -3,7 +3,8 @@
 //   1. ~/.claude/CLAUDE.md imports global/CLAUDE.md from this repo, so edits here apply everywhere
 //   2. merges global/settings.json into ~/.claude/settings.json
 //   3. adds this repo as a plugin marketplace and installs `kit`, `kit-mods`, `savvy-progress`, the recommended
-//      plugins and the third-party mods (skins, filetree, cache-tax, reflect-mod, you-should-know)
+//      plugins and the third-party mods (skins, filetree, cache-tax, reflect-mod, you-should-know), plus
+//      Impeccable for frontend design (it replaces frontend-design, which setup turns off once)
 // Everything it overwrites is backed up to ~/.claude/backups/claude-kit-<timestamp>/ first.
 //
 // Usage: node setup/setup.mjs [--dry-run] [--disable-omc] [--disable-superpowers] [--skip-plugins]
@@ -27,9 +28,12 @@ const RECOMMENDED = [
   'context7@claude-plugins-official',
   'typescript-lsp@claude-plugins-official',
   'ruby-lsp@claude-plugins-official',
-  'frontend-design@claude-plugins-official',
   'code-review@claude-plugins-official',
 ];
+const FRONTEND_DESIGN = 'frontend-design@claude-plugins-official';
+const IMPECCABLE = 'impeccable@impeccable';
+const STATE_FILE = join(CLAUDE_DIR, 'claude-kit-state.json');
+const MIGRATION_FRONTEND_DESIGN = 'frontend-design-to-impeccable';
 // Mods from other people's marketplaces: [marketplace repo, plugin@marketplace].
 const THIRD_PARTY_MODS = [
   ['hellosverre/claude-skins', 'skins@hellosverre-mods'], // skins for tool calls, diffs, tables; /skin
@@ -104,8 +108,30 @@ function setupSettings() {
       log(`! disabling ${plugin} — it overlaps with kit (re-enable with: claude plugin enable ${plugin})`);
     }
   }
+  // Impeccable replaces frontend-design, which earlier kit setups installed. Turn it off once:
+  // the first run that sees this records it in the state file, and later runs never touch it again,
+  // so a frontend-design re-enabled on purpose stays on (even with --skip-plugins or no Impeccable).
+  const state = readState();
+  if (!state.migrations.includes(MIGRATION_FRONTEND_DESIGN)) {
+    if (next.enabledPlugins?.[FRONTEND_DESIGN] === true && !(IMPECCABLE in next.enabledPlugins)) {
+      next.enabledPlugins[FRONTEND_DESIGN] = false;
+      log(`! disabling ${FRONTEND_DESIGN} — Impeccable replaces it (re-enable with: claude plugin enable ${FRONTEND_DESIGN})`);
+    }
+    state.migrations.push(MIGRATION_FRONTEND_DESIGN);
+    write(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`, `${basename(STATE_FILE)} records the frontend-design → impeccable switch`);
+  }
   if (JSON.stringify(next) === JSON.stringify(current)) return log('✓ settings.json already up to date');
   write(file, `${JSON.stringify(next, null, 2)}\n`, 'settings.json merged');
+}
+
+// One-time changes setup has already made on this machine, so re-runs don't repeat them.
+function readState() {
+  try {
+    const state = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
+    return { ...state, migrations: Array.isArray(state.migrations) ? state.migrations : [] };
+  } catch {
+    return { migrations: [] }; // missing or unreadable: nothing done yet
+  }
 }
 
 // 3. plugins, through the claude CLI
@@ -142,6 +168,9 @@ function setupPlugins() {
   // Google Chrome's web best-practice guides; its skill fetches them with `npx modern-web-guidance@latest`.
   claude('plugin', 'marketplace', 'add', 'GoogleChrome/modern-web-guidance');
   claude('plugin', 'install', 'modern-web-guidance@googlechrome');
+  // Frontend design skill with anti-pattern detection; its hooks run on edits and at Stop.
+  claude('plugin', 'marketplace', 'add', 'pbakaus/impeccable');
+  claude('plugin', 'install', IMPECCABLE);
   for (const [marketplace, plugin] of THIRD_PARTY_MODS) {
     claude('plugin', 'marketplace', 'add', marketplace);
     claude('plugin', 'install', plugin);

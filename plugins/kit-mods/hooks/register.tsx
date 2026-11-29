@@ -13,7 +13,7 @@ import { CONTEXT_COLOR, limitHex, limitLabel, mergeLimits, parseStoredLimits, pi
 import type { MeterRow } from './meter-svg'
 import { meterBarText, meterLineSvg, ROW_H } from './meter-svg'
 import type { ReplayStep } from './replay'
-import { clampIndex, countChanges, diffLines, hintText, MAX_DIFF_LINES, relPath } from './replay'
+import { clampIndex, countChanges, diffLines, MAX_DIFF_LINES, relPath, replaySummary } from './replay'
 
 const limitsRef = { plugin: 'kit-mods', key: 'limits' } as const
 const contextRef = { plugin: 'kit-mods', key: 'context' } as const
@@ -357,13 +357,21 @@ export const register: Register = on => {
     if (replay.isOpen && replay.inBand) {
       return replayView($, ui, e.props.bodyColumns || 100, Math.max(3, Math.min(MAX_DIFF_LINES, (e.props.maxRows || 20) - 7)))
     }
+    // The last turn's edits as one row in the meters' style: dot, title, what changed, then the button.
+    const summary = replay.steps.length > 0 && !replay.isOpen ? replaySummary(replay.steps) : null
     const hint =
-      replay.steps.length > 0 && !replay.isOpen ? (
-        <Box key="replay" flexDirection="row" gap={2} paddingX={1}>
-          <Text color="magenta" bold>{hintText(replay.steps.length)}</Text>
-          <ui.Button key="open-replay" label="Replay" hotkey="r" onPress={() => void openReplay($)} />
+      summary === null ? null : (
+        <Box key="replay" flexDirection="row" alignItems="center" columnGap={1} paddingX={1}>
+          <Text color="magenta">●</Text>
+          <Text bold>Replay</Text>
+          <Text dimColor>{summary.text}</Text>
+          <Text color="green">{`+${summary.add}`}</Text>
+          <Text color="red">{`-${summary.del}`}</Text>
+          <Box marginLeft={1}>
+            <ui.Button key="open-replay" label="▶ Play" hotkey="r" onPress={() => void openReplay($)} />
+          </Box>
         </Box>
-      ) : null
+      )
 
     const [{ value: limits = [] }, { value: context = null }] = await Promise.all([$.state.get(limitsRef), $.state.get(contextRef)])
     if (limits.length === 0 && context === null && hint === null) return next(e)

@@ -86,6 +86,19 @@ export function countChanges(diff: readonly DiffLine[]): { add: number; del: num
   }
 }
 
-export const hintText = (count: number): string => `▶ Replay: ${count} edit${count === 1 ? '' : 's'}`
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** What the band's replay row says about the last turn: "26 edits in 9 files" and the line totals. */
+export function replaySummary(steps: readonly ReplayStep[]): { text: string; add: number; del: number } {
+  const files = new Set(steps.map(step => step.file.toLowerCase())).size
+  const totals = steps.reduce(
+    (sum, step) => {
+      const { add, del } = countChanges(step.diff)
+      return { add: sum.add + add, del: sum.del + del }
+    },
+    { add: 0, del: 0 },
+  )
+  return { text: `${plural(steps.length, 'edit')} in ${plural(files, 'file')}`, ...totals }
+}
 
 export const clampIndex = (index: number, total: number): number => Math.max(0, Math.min(index, total - 1))
