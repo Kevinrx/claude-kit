@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { countChanges, diffLines, hintText, relPath } from '../hooks/replay'
+import { countChanges, diffLines, relPath, replaySummary } from '../hooks/replay'
 
 const BAND = {
   component: 'AbovePrompt',
@@ -65,8 +65,11 @@ describe('replay diffs', () => {
   test('names files relative to the session folder and counts edits', () => {
     expect(relPath('C:\\repo', 'C:\\repo\\src\\a.ts')).toBe('src/a.ts')
     expect(relPath('/repo', '/other/a.ts')).toBe('/other/a.ts')
-    expect(hintText(1)).toBe('▶ Replay: 1 edit')
-    expect(hintText(5)).toBe('▶ Replay: 5 edits')
+    const step = (file: string, diff: { op: '+' | '-'; text: string }[]) => ({ tool: 'Edit' as const, file, note: '', diff })
+    expect(replaySummary([step('a.ts', [{ op: '+', text: 'x' }])])).toEqual({ text: '1 edit in 1 file', add: 1, del: 0 })
+    expect(
+      replaySummary([step('a.ts', [{ op: '-', text: 'x' }]), step('A.ts', [{ op: '+', text: 'y' }]), step('b.ts', [{ op: '+', text: 'z' }])]),
+    ).toEqual({ text: '3 edits in 2 files', add: 2, del: 1 })
   })
 })
 
@@ -83,12 +86,14 @@ test('records a turn of edits, hints in the band, and steps through them in the 
   // A subagent's turn ending doesn't make the replay.
   await ($.turn.complete as Loose)({ agentId: 'a1', reason: 'answer', answer: '', text: '' })
   const before = await $.ui.mount({ plugin: 'kit-mods', surface: 'terminal', ...BAND })
-  expect(await before.find({ type: 'Text', text: /Replay:/ })).toBe(undefined)
+  expect(await before.find({ type: 'Text', text: /edits? in/ })).toBe(undefined)
   await before.unmount()
 
   await ($.turn.complete as Loose)({ reason: 'answer', answer: 'done', text: 'done' })
   const band = await $.ui.mount({ plugin: 'kit-mods', surface: 'desktop', ...BAND })
-  expect(await band.find({ type: 'Text', text: '▶ Replay: 3 edits' })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: '3 edits in 3 files' })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: '+3' })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: '-2' })).toBeDefined()
   const opening = band.press({ key: 'open-replay' })
   await w.clock.advance(200)
   await opening
@@ -113,7 +118,7 @@ test('records a turn of edits, hints in the band, and steps through them in the 
   await ($.turn.start as Loose)({ text: 'next', turnId: 't2' })
   await ($.turn.complete as Loose)({ reason: 'answer', answer: 'ok', text: 'ok' })
   const after = await $.ui.mount({ plugin: 'kit-mods', surface: 'terminal', ...BAND })
-  expect(await after.find({ type: 'Text', text: '▶ Replay: 3 edits' })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: '3 edits in 3 files' })).toBeDefined()
   await after.unmount()
 })
 

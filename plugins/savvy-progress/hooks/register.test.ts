@@ -22,6 +22,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const opened: string[] = []
     on('ui.open', (_$, e) => {
       opened.push(e.id)
+      // It asks for the desktop app's small form, not a docked column.
+      expect(e.placement).toBe('widget')
       return { value: { isPlaced: true } }
     })
 
