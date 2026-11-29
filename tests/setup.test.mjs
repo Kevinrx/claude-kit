@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, tempDir } from './helpers.mjs';
 
@@ -74,18 +74,18 @@ test('setup --disable-superpowers disables it and leaves other plugins alone', (
 });
 
 // Runs setup (settings only) against a temp HOME holding these enabledPlugins.
-function runSetupWithPlugins(enabledPlugins) {
-  const home = tempDir();
+// Pass `home` to re-run against the same HOME, and `extraArgs` for flags such as --dry-run.
+function runSetupWithPlugins(enabledPlugins, { home = tempDir(), extraArgs = [] } = {}) {
   const claudeDir = join(home, '.claude');
-  mkdirSync(claudeDir);
+  mkdirSync(claudeDir, { recursive: true });
   writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ enabledPlugins }));
-  const r = spawnSync(process.execPath, [join(ROOT, 'setup', 'setup.mjs'), '--skip-plugins'], {
+  const r = spawnSync(process.execPath, [join(ROOT, 'setup', 'setup.mjs'), '--skip-plugins', ...extraArgs], {
     encoding: 'utf8',
     env: { ...process.env, HOME: home, USERPROFILE: home },
   });
   assert.equal(r.status, 0, r.stderr);
   const settings = JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8'));
-  return { stdout: r.stdout, enabledPlugins: settings.enabledPlugins };
+  return { home, stdout: r.stdout, enabledPlugins: settings.enabledPlugins, stateFile: join(claudeDir, 'claude-kit-state.json') };
 }
 
 test('setup disables frontend-design when moving to impeccable and leaves other plugins alone', () => {
@@ -93,11 +93,12 @@ test('setup disables frontend-design when moving to impeccable and leaves other 
     'frontend-design@claude-plugins-official': true,
     'context7@claude-plugins-official': true,
   });
-  assert.match(r.stdout, /disabling frontend-design@claude-plugins-official — replaced by impeccable/);
+  assert.match(r.stdout, /disabling frontend-design@claude-plugins-official — Impeccable replaces it/);
   assert.deepEqual(r.enabledPlugins, {
     'frontend-design@claude-plugins-official': false,
     'context7@claude-plugins-official': true,
   });
+  assert.deepEqual(JSON.parse(readFileSync(r.stateFile, 'utf8')).migrations, ['frontend-design-to-impeccable']);
 });
 
 test('setup says nothing about frontend-design when it is already off', () => {
@@ -120,4 +121,20 @@ test('setup does not add frontend-design when it was never installed', () => {
   const r = runSetupWithPlugins({ 'context7@claude-plugins-official': true });
   assert.doesNotMatch(r.stdout, /disabling frontend-design/);
   assert.deepEqual(r.enabledPlugins, { 'context7@claude-plugins-official': true });
+});
+
+test('setup disables frontend-design only once: a re-enable sticks on later runs, even without impeccable', () => {
+  const first = runSetupWithPlugins({ 'frontend-design@claude-plugins-official': true });
+  assert.equal(first.enabledPlugins['frontend-design@claude-plugins-official'], false);
+  // The user turns it back on; impeccable never got installed (--skip-plugins, or the install failed).
+  const again = runSetupWithPlugins({ 'frontend-design@claude-plugins-official': true }, { home: first.home });
+  assert.doesNotMatch(again.stdout, /disabling frontend-design/);
+  assert.deepEqual(again.enabledPlugins, { 'frontend-design@claude-plugins-official': true });
+});
+
+test('setup --dry-run reports the frontend-design switch but changes nothing', () => {
+  const r = runSetupWithPlugins({ 'frontend-design@claude-plugins-official': true }, { extraArgs: ['--dry-run'] });
+  assert.match(r.stdout, /disabling frontend-design@claude-plugins-official/);
+  assert.deepEqual(r.enabledPlugins, { 'frontend-design@claude-plugins-official': true });
+  assert.ok(!existsSync(r.stateFile), 'dry run must not write the state file');
 });

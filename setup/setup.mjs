@@ -32,6 +32,8 @@ const RECOMMENDED = [
 ];
 const FRONTEND_DESIGN = 'frontend-design@claude-plugins-official';
 const IMPECCABLE = 'impeccable@impeccable';
+const STATE_FILE = join(CLAUDE_DIR, 'claude-kit-state.json');
+const MIGRATION_FRONTEND_DESIGN = 'frontend-design-to-impeccable';
 // Mods from other people's marketplaces: [marketplace repo, plugin@marketplace].
 const THIRD_PARTY_MODS = [
   ['hellosverre/claude-skins', 'skins@hellosverre-mods'], // skins for tool calls, diffs, tables; /skin
@@ -106,14 +108,30 @@ function setupSettings() {
       log(`! disabling ${plugin} — it overlaps with kit (re-enable with: claude plugin enable ${plugin})`);
     }
   }
-  // Impeccable replaces frontend-design, which earlier kit setups installed. Turn it off once,
-  // on the run that moves to Impeccable: after that, a frontend-design re-enabled on purpose stays on.
-  if (next.enabledPlugins?.[FRONTEND_DESIGN] === true && !(IMPECCABLE in next.enabledPlugins)) {
-    next.enabledPlugins[FRONTEND_DESIGN] = false;
-    log(`! disabling ${FRONTEND_DESIGN} — replaced by impeccable (re-enable with: claude plugin enable ${FRONTEND_DESIGN})`);
+  // Impeccable replaces frontend-design, which earlier kit setups installed. Turn it off once:
+  // the first run that sees this records it in the state file, and later runs never touch it again,
+  // so a frontend-design re-enabled on purpose stays on (even with --skip-plugins or no Impeccable).
+  const state = readState();
+  if (!state.migrations.includes(MIGRATION_FRONTEND_DESIGN)) {
+    if (next.enabledPlugins?.[FRONTEND_DESIGN] === true && !(IMPECCABLE in next.enabledPlugins)) {
+      next.enabledPlugins[FRONTEND_DESIGN] = false;
+      log(`! disabling ${FRONTEND_DESIGN} — Impeccable replaces it (re-enable with: claude plugin enable ${FRONTEND_DESIGN})`);
+    }
+    state.migrations.push(MIGRATION_FRONTEND_DESIGN);
+    write(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`, `${basename(STATE_FILE)} records the frontend-design → impeccable switch`);
   }
   if (JSON.stringify(next) === JSON.stringify(current)) return log('✓ settings.json already up to date');
   write(file, `${JSON.stringify(next, null, 2)}\n`, 'settings.json merged');
+}
+
+// One-time changes setup has already made on this machine, so re-runs don't repeat them.
+function readState() {
+  try {
+    const state = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
+    return { ...state, migrations: Array.isArray(state.migrations) ? state.migrations : [] };
+  } catch {
+    return { migrations: [] }; // missing or unreadable: nothing done yet
+  }
 }
 
 // 3. plugins, through the claude CLI

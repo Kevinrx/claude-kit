@@ -45,7 +45,7 @@ Write the brief in 6–10 lines and show it before building.
 
 - With Impeccable installed (`/impeccable`), use its commands for the craft passes instead of restating its rules: `critique` and `audit` to find problems, `typeset`, `layout`, `colorize`, `quieter` or `bolder` to fix them, `polish` before handing over, `adapt` for responsive work. Its anti-pattern detector is the slop checklist.
 - Type: pick faces on purpose from Google Fonts (or the brand's licensed fonts). A display face plus a readable text face is usually enough.
-- Components: foundations (shadcn, Base UI, Radix) get the product's own radius, colors and type; default shadcn is an AI look of its own. Before hand-building a toast, drawer, command menu, OTP input, animated number or long list, check `package.json`, then `kit:pick-ui-library`. A new dependency is proposed, never added silently.
+- Components: foundations (shadcn, Base UI, Radix) get the product's own radius, colors and type; default shadcn is an AI look of its own. Before hand-building a toast, drawer, command menu, OTP input, animated number or long list, check `package.json`, then `kit:pick-ui-library`. Native platform features (`<dialog>`, `popover`) come before a library, and a new dependency is proposed, never added silently.
 - One standout moment per page: one animated hero or one interactive background. Ten effects on one page is the next AI look.
 - Images: real photos or product UI beat abstract blobs. Ask for assets the person must supply; don't invent fake logos or testimonials.
 - Web platform features (dialogs, popovers, view transitions, scroll-driven animation, container queries): with the `modern-web-guidance` skill available, search and retrieve its guide first, then adapt the native pattern.

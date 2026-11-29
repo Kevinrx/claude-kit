@@ -28,7 +28,7 @@ paths:
 - Memoize (`useMemo`, `useCallback`, `memo`) only for a measured problem or a memoized child that needs stable props.
 - Accessibility: semantic elements (`button`, not a clickable `div`), labels for inputs, alt text, focus handling in modals, keyboard access.
 - Web platform features (dialogs, popovers, forms, layout, animation, performance): with the `modern-web-guidance` skill available, retrieve the guides the plan lists (or search first) before writing, and adapt the vanilla pattern to React instead of adding a library.
-- Components: before hand-building a toast, drawer, command menu, OTP input, animated number or virtualized list, check `package.json`, then `kit:pick-ui-library`; propose a new dependency, don't add it silently. Foundations (shadcn, Base UI, Radix) get the product's radius, colors and type, never the shadcn defaults. One standout animated effect per page. New UI or a redesign → `kit:design`.
+- Components: before hand-building a toast, drawer, command menu, OTP input, animated number or virtualized list, check `package.json`, then `kit:pick-ui-library`; propose a new dependency, don't add it silently, even where that skill says to install one. Native platform features come first: a `<dialog>` or `popover` that does the job beats base-ui. Foundations (shadcn, Base UI, Radix) get the product's radius, colors and type, never the shadcn defaults. One standout animated effect per page. New UI or a redesign → `kit:design`.
 - Security: `dangerouslySetInnerHTML` only with sanitized content. Nothing secret in client code — every env var in the bundle is public.
 
 ## Tests
