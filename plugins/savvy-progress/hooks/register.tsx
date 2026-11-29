@@ -779,7 +779,7 @@ async function togglePane($: EngineInterface): Promise<boolean> {
   }
   const at = await $.clock.now()
   await update($, now, () => at)
-  await $.ui.open({ id: PANE, title: tr().pane })
+  await $.ui.open({ id: PANE, title: tr().pane, placement: 'widget' })
   return true
 }
 
@@ -787,7 +787,7 @@ async function autoOpen($: EngineInterface, key: string): Promise<void> {
   const p = await read($, panel)
   if (p.autoOpenedFor === key) return
   await update($, panel, prev => ({ ...prev, autoOpenedFor: key }))
-  void $.ui.open({ id: PANE, title: tr().pane })
+  void $.ui.open({ id: PANE, title: tr().pane, placement: 'widget' })
 }
 
 export const register: Register = (on, options) => {
@@ -866,7 +866,7 @@ export const register: Register = (on, options) => {
     if ((e.args ?? '').trim() === 'open') {
       const at = await $.clock.now()
       await update($, now, () => at)
-      await $.ui.open({ id: PANE, title: tr().pane })
+      await $.ui.open({ id: PANE, title: tr().pane, placement: 'widget' })
       return { text: tr().opened }
     }
     const isOpen = await togglePane($)

@@ -42,4 +42,5 @@ jobs:
       - run: npx -y @anthropic-ai/claude-code@2.1.287 plugin validate plugins/kit-mods
       - run: npx -y @anthropic-ai/claude-code@2.1.287 plugin test plugins/kit-mods
       - run: npx -y @anthropic-ai/claude-code@2.1.287 plugin validate plugins/savvy-progress
-      - run: npx -y @anthropic-ai/claude-code@2.1.287 plugin test plugins/savvy-progress
+      # The Agents pane asks for `placement: "widget"`, which older engines drop before hooks see it.
+      - run: npx -y @anthropic-ai/claude-code@2.1.330 plugin test plugins/savvy-progress
