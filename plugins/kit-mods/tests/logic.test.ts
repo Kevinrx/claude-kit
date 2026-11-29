@@ -177,6 +177,21 @@ describe('meter row', () => {
     expect(meterLineSvg([weekly], 600)).not.toContain('<text class="m"')
   })
 
+  test('centers the pill on the fill head, and keeps it inside the track at the ends', () => {
+    const pillOf = (percent: number) => {
+      const svg = meterLineSvg([{ ...session, percent }], 800)
+      const track = Number(svg.match(/<rect class="k" width="(\d+)"/)?.[1])
+      const [, x, w] = svg.match(/<rect x="(\d+)" width="(\d+)" height="16" rx="8" fill="#3fb950"\/>/) ?? []
+      return { track, x: Number(x), w: Number(w) }
+    }
+    const mid = pillOf(51)
+    expect(Math.abs(mid.x + mid.w / 2 - mid.track * 0.51)).toBeLessThanOrEqual(1)
+    const low = pillOf(1)
+    expect(low.x).toBe(0)
+    const high = pillOf(99)
+    expect(high.x + high.w).toBe(high.track)
+  })
+
   test('ends with the crab, which walks while Claude works', () => {
     expect(meterLineSvg([session], 600)).toContain('#D97757')
     expect(meterLineSvg([session], 600, true)).toContain('class="run"')

@@ -109,10 +109,11 @@ function segment(row: MeterRow, x: number, w: number, index: number): string {
     }
   }
 
-  // The percent rides in the pill at the fill head, as Savvy's label does.
+  // The percent rides in the pill centered on the fill head, so the eye reads
+  // the pill's middle as the value; it only shifts at the ends to stay in the track.
   const label = `${Math.round(percent)}%`
   const pillW = Math.min(barW, Math.round(14 + textWidth(label, 10.5) * 1.05))
-  const pillX = Math.max(0, Math.min(barW - pillW, fillW - pillW))
+  const pillX = Math.max(0, Math.min(barW - pillW, Math.round(fillW - pillW / 2)))
   const pill =
     `<rect x="${pillX}" width="${pillW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${row.color}"/>` +
     `<text x="${pillX + pillW / 2}" y="${BAR_H / 2 + 3.8}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="600" font-variant-numeric="tabular-nums" fill="#ffffff">${label}</text>`
