@@ -361,14 +361,18 @@ export const register: Register = on => {
     const summary = replay.steps.length > 0 && !replay.isOpen ? replaySummary(replay.steps) : null
     const hint =
       summary === null ? null : (
-        <Box key="replay" flexDirection="row" alignItems="center" columnGap={1} paddingX={1}>
+        // No padding of its own: it starts where the meters' dots do, on both surfaces.
+        <Box key="replay" flexDirection="row" alignItems="center" columnGap={1}>
           <Text color="magenta">●</Text>
           <Text bold>Replay</Text>
           <Text dimColor>{summary.text}</Text>
           <Text color="green">{`+${summary.add}`}</Text>
           <Text color="red">{`-${summary.del}`}</Text>
+          {/* A text-like control in the dot's color rather than a chip. */}
           <Box marginLeft={1}>
-            <ui.Button key="open-replay" label="▶ Play" hotkey="r" onPress={() => void openReplay($)} />
+            <ui.Button key="open-replay" hotkey="r" plain onPress={() => void openReplay($)}>
+              <Text bold color="magenta">▶ Play</Text>
+            </ui.Button>
           </Box>
         </Box>
       )
