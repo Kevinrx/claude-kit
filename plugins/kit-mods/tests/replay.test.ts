@@ -94,6 +94,10 @@ test('records a turn of edits, hints in the band, and steps through them in the 
   expect(await band.find({ type: 'Text', text: '3 edits in 3 files' })).toBeDefined()
   expect(await band.find({ type: 'Text', text: '+3' })).toBeDefined()
   expect(await band.find({ type: 'Text', text: '-2' })).toBeDefined()
+  // The row starts where the meters do, and its control reads as text in the dot's color.
+  expect((await band.find({ type: 'Box', key: 'replay' }))?.props.paddingX).toBe(undefined)
+  expect((await band.find({ type: 'Button', key: 'open-replay' }))?.props).toEqual(expect.objectContaining({ plain: true, hotkey: 'r' }))
+  expect((await band.find({ type: 'Text', text: '▶ Play' }))?.props).toEqual(expect.objectContaining({ bold: true, color: 'magenta' }))
   const opening = band.press({ key: 'open-replay' })
   await w.clock.advance(200)
   await opening
